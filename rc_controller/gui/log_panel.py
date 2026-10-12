@@ -33,6 +33,7 @@ from .widgets import GREEN, RED, YELLOW, mono_font
 
 SOURCE_NAMES = {
     "terminal": "терминал",
+    "button": "кнопка",
     "drive": "движение",
     "keepalive": "опрос",
     "macro": "макрос",

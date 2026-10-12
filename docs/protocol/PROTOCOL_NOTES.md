@@ -125,6 +125,11 @@ This is the DATA part of a telemetry reply. Bytes are numbered from 1 inside DAT
 
 Note that the field named PITCH carries roll and the one named ROLL carries pitch.
 
+The app's telemetry panel shows PITCH and ROLL in degrees and BAT_LVL in percent
+(`scale` and `unit` in the profile). SPEED, RPM_* and DIST are shown raw, because
+MAX_SPEED and MAX_RPM are firmware constants. A field whose validity bit in VALID is 0
+is greyed out (`valid_bit` on the field, `valid_mask = true` on VALID).
+
 ## Worked examples
 
 SQN = 0, ADDR = 1:

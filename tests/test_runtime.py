@@ -93,6 +93,24 @@ def test_timeout_retries_with_new_sqn_then_link_lost(qtbot, setup):
     assert link.stats.timeouts == 3
 
 
+def test_decoded_reply_is_published(qtbot, setup):
+    profile, transport, link, entries = setup()
+    replies = []
+    link.reply_received.connect(replies.append)
+    link.send_command("GET_TEL")
+    qtbot.waitUntil(lambda: len(transport.written) == 1)
+    transport.data_received.emit(transport.written[0])  # an echo is not a reply
+    assert replies == []
+
+    link.send_command("GET_TEL")
+    qtbot.waitUntil(lambda: len(transport.written) == 2)
+    telemetry = bytes([7, 0x10, 0x00]) + bytes(10) + bytes([200, 0xFE])
+    transport.data_received.emit(reply(profile, 1, data=telemetry))
+    assert len(replies) == 1 and not replies[0].late
+    assert replies[0].command.name == "GET_TEL"
+    assert dict(replies[0].info.fields)["TLM_NUM"] == "7"
+
+
 def test_late_reply_is_recognised(qtbot, setup):
     profile, transport, link, entries = setup(retries=0)
     link.send_command("GET_TEL")

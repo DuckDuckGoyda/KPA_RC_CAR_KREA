@@ -80,6 +80,15 @@ def profile_markdown(profile: Profile) -> str:
         f"- Геймпад: газ — {profile.gamepad.throttle}, руль — {profile.gamepad.steering}, "
         f"стоп — кнопка {profile.gamepad.stop_button}",
     ]
+
+    lines += ["", "## Кнопки", ""]
+    if profile.buttons:
+        lines += ["| Кнопка | Команда | Клавиша |", "|---|---|---|"]
+        for button in profile.buttons:
+            command = "; ".join(f"`{c}`" for c in button.command)
+            lines.append(f"| {_cell(button.title)} | {command} | {_cell(button.key)} |")
+    else:
+        lines.append("Кнопок нет — их можно добавить на панели «Кнопки».")
     return "\n".join(lines)
 
 

@@ -66,6 +66,8 @@ class FieldSpec:
     description: str = ""
     scale: float | None = None
     unit: str = ""
+    valid_bit: int | None = None  # bit in the reply's validity mask that says this field is trustworthy
+    valid_mask: bool = False  # this field is the validity mask itself
 
     @property
     def size(self) -> int:
@@ -149,6 +151,19 @@ class GamepadSettings:
 
 
 @dataclass(frozen=True)
+class ButtonSpec:
+    """One button of the button pad: command lines to send, optionally on a key."""
+
+    command: tuple[str, ...]
+    label: str = ""
+    key: str = ""
+
+    @property
+    def title(self) -> str:
+        return self.label or "; ".join(self.command)
+
+
+@dataclass(frozen=True)
 class Profile:
     name: str
     description: str = ""
@@ -161,6 +176,7 @@ class Profile:
     drive: DriveSettings = field(default_factory=DriveSettings)
     keys: KeySettings = field(default_factory=KeySettings)
     gamepad: GamepadSettings = field(default_factory=GamepadSettings)
+    buttons: tuple[ButtonSpec, ...] = ()
 
     def find(self, name: str) -> CommandSpec | None:
         wanted = name.upper()
@@ -314,15 +330,32 @@ def _parse_field(sec: _Section) -> FieldSpec:
     scale = sec.raw("scale", None)
     if scale is not None and (isinstance(scale, bool) or not isinstance(scale, (int, float))):
         raise ProfileError(f"{sec.where}.scale: ожидалось число")
+    valid_bit = sec.raw("valid_bit", None)
     spec = FieldSpec(
         name=sec.str("name"),
         type=sec.str("type", choices=tuple(PARAM_TYPES)),
         description=sec.str("description", ""),
         scale=float(scale) if scale is not None else None,
         unit=sec.str("unit", ""),
+        valid_bit=None if valid_bit is None else sec.int("valid_bit", lo=0, hi=31),
+        valid_mask=sec.bool("valid_mask", False),
     )
     sec.finish()
     return spec
+
+
+def _check_validity_mask(sec: _Section, reply: tuple[FieldSpec, ...]) -> None:
+    masks = [f for f in reply if f.valid_mask]
+    if len(masks) > 1:
+        raise ProfileError(f"{sec.where}.reply: valid_mask = true может быть только у одного поля")
+    for i, field_spec in enumerate(reply, start=1):
+        if field_spec.valid_bit is None:
+            continue
+        where = f"{sec.where}.reply[{i}].valid_bit"
+        if not masks:
+            raise ProfileError(f"{where}: нет поля с valid_mask = true, где искать этот бит")
+        if field_spec.valid_bit >= masks[0].size * 8:
+            raise ProfileError(f"{where}: в поле {masks[0].name} нет бита {field_spec.valid_bit}")
 
 
 def _parse_command(sec: _Section) -> CommandSpec:
@@ -336,6 +369,16 @@ def _parse_command(sec: _Section) -> CommandSpec:
         description=sec.str("description", ""),
         reply=tuple(_parse_field(f) for f in sec.table_list("reply")),
     )
+    sec.finish()
+    _check_validity_mask(sec, spec.reply)
+    return spec
+
+
+def _parse_button(sec: _Section) -> ButtonSpec:
+    command = tuple(line.strip() for line in sec.str_list("command"))
+    if not command or not all(command):
+        raise ProfileError(f'{sec.where}.command: укажите команду, например "LED 0"')
+    spec = ButtonSpec(command=command, label=sec.str("label", "").strip(), key=sec.str("key", "").strip())
     sec.finish()
     return spec
 
@@ -444,6 +487,8 @@ def parse_profile(data: dict[str, Any], source: str = "") -> Profile:
     if gamepad.deadzone >= 1.0:
         raise ProfileError("gamepad.deadzone: должно быть меньше 1.0")
 
+    buttons = tuple(_parse_button(b) for b in root.table_list("button"))
+
     root.finish()
 
     profile = Profile(
@@ -458,6 +503,7 @@ def parse_profile(data: dict[str, Any], source: str = "") -> Profile:
         drive=drive,
         keys=keys,
         gamepad=gamepad,
+        buttons=buttons,
     )
 
     # Templates reference commands by name; check them now rather than mid-drive.
@@ -467,14 +513,18 @@ def parse_profile(data: dict[str, Any], source: str = "") -> Profile:
     return profile
 
 
+def parse_profile_text(text: str, source: str = "") -> Profile:
+    try:
+        data = tomllib.loads(text)
+    except tomllib.TOMLDecodeError as exc:
+        raise ProfileError(f"ошибка синтаксиса TOML: {exc}") from exc
+    return parse_profile(data, source=source)
+
+
 def load_profile(path: str | Path) -> Profile:
     path = Path(path)
     try:
         text = path.read_text(encoding="utf-8-sig")
     except OSError as exc:
         raise ProfileError(f"не удалось прочитать файл {path}: {exc}") from exc
-    try:
-        data = tomllib.loads(text)
-    except tomllib.TOMLDecodeError as exc:
-        raise ProfileError(f"ошибка синтаксиса TOML: {exc}") from exc
-    return parse_profile(data, source=str(path))
+    return parse_profile_text(text, source=str(path))

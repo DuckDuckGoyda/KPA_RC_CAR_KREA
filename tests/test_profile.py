@@ -72,3 +72,46 @@ def test_brake_defaults_to_stop():
     data = default_data()
     del data["drive"]["brake"]
     assert parse_profile(data).drive.brake == ("SS_SA 0 0",)
+
+
+def test_validity_bits_need_a_mask():
+    data = default_data()
+    telemetry = next(c for c in data["command"] if c["name"] == "GET_TEL")
+    telemetry["reply"][-1]["valid_mask"] = False
+    with pytest.raises(ProfileError, match=r"reply\[2\]\.valid_bit: нет поля с valid_mask"):
+        parse_profile(data)
+    telemetry["reply"][-1]["valid_mask"] = True
+    telemetry["reply"][1]["valid_bit"] = 8  # the mask is a single byte
+    with pytest.raises(ProfileError, match="нет бита 8"):
+        parse_profile(data)
+
+
+def test_default_buttons(profile):
+    assert [b.key for b in profile.buttons] == ["1", "2", "3", "4"]
+    assert profile.buttons[0].command == ("LED 0",)
+    assert profile.buttons[0].title == "Свет вкл"
+
+
+def test_button_command_list_and_title_fallback():
+    profile = parse_profile(
+        {
+            "command": [{"name": "PING", "code": 1}, {"name": "PONG", "code": 2}],
+            "button": [{"command": ["PING", " PONG "]}],
+        }
+    )
+    assert profile.buttons[0].command == ("PING", "PONG")
+    assert profile.buttons[0].title == "PING; PONG"
+
+
+def test_button_command_is_checked_against_profile():
+    data = default_data()
+    data["button"][1]["command"] = "HORN 5"
+    with pytest.raises(ProfileError, match=r"button\[2\]\.command: неизвестная команда"):
+        parse_profile(data)
+
+
+def test_button_needs_a_command():
+    data = default_data()
+    data["button"][0]["command"] = []
+    with pytest.raises(ProfileError, match=r"button\[1\]\.command"):
+        parse_profile(data)

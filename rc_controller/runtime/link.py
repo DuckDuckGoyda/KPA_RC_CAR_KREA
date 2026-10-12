@@ -24,7 +24,7 @@ from enum import Enum
 from PyQt6.QtCore import QObject, QTimer, pyqtSignal
 
 from ..ports import KIND_LABELS, PortInfo
-from ..protocol.commands import EncodedCommand, decode_reply, describe_payload, encode_command
+from ..protocol.commands import EncodedCommand, ReplyInfo, decode_reply, describe_payload, encode_command
 from ..protocol.framing import BadFrame, Frame, FrameParser, Junk, hex_bytes
 from ..protocol.profile import Profile
 from .transport import SerialTransport
@@ -48,7 +48,7 @@ class NotConnectedError(RuntimeError):
 @dataclass
 class LogEntry:
     direction: str  # "tx" | "rx" | "event"
-    source: str  # terminal | drive | keepalive | macro | stop | echo | link
+    source: str  # terminal | button | drive | keepalive | macro | stop | echo | link
     kind: str  # packet | raw | junk | bad | event
     text: str
     data: bytes = b""
@@ -56,6 +56,16 @@ class LogEntry:
     status: str = ""
     rtt_ms: float | None = None
     level: str = "info"  # info | ok | warn | error
+    time: datetime = field(default_factory=datetime.now)
+
+
+@dataclass(frozen=True)
+class ReplyEvent:
+    """A decoded reply from the car (not an echo), for displays such as telemetry."""
+
+    command: EncodedCommand
+    info: ReplyInfo
+    late: bool = False
     time: datetime = field(default_factory=datetime.now)
 
 
@@ -102,6 +112,7 @@ def preview_bytes(data: bytes, limit: int = 64) -> str:
 class LinkManager(QObject):
     state_changed = pyqtSignal(object)  # LinkState
     log_entry = pyqtSignal(object)  # LogEntry
+    reply_received = pyqtSignal(object)  # ReplyEvent
     stats_changed = pyqtSignal(object)  # LinkStats
 
     def __init__(self, transport: SerialTransport, profile: Profile, parent: QObject | None = None) -> None:
@@ -365,6 +376,7 @@ class LinkManager(QObject):
                     level=level,
                 )
                 self._mark_alive(rtt)
+                self.reply_received.emit(ReplyEvent(request.command, info))
                 if info.ack in RETRYABLE_ACKS and request.retries_left > 0 and not self._superseded(request):
                     self._retry_later(request)
             self._schedule_pump()
@@ -374,7 +386,8 @@ class LinkManager(QObject):
         if late is not None:
             rtt = (now - late.sent_at) * 1000
             info = decode_reply(self._profile, late.command.spec, frame.payload)
-            text = "эхо" if frame.raw == late.frame else info.summary()
+            echo = frame.raw == late.frame
+            text = "эхо" if echo else info.summary()
             self._log(
                 "rx",
                 late.source,
@@ -387,6 +400,8 @@ class LinkManager(QObject):
                 level="warn",
             )
             self._mark_alive(None)
+            if not echo:
+                self.reply_received.emit(ReplyEvent(late.command, info, late=True))
         elif frame.raw in self._recent_sent:
             self._log(
                 "rx",

@@ -53,15 +53,22 @@ def test_describe_payload(profile):
 
 
 def test_decode_telemetry_reply(profile):
-    data = bytes([5, 0x10, 0x00, 0xFF, 0xFF, 0, 0, 0, 0, 0, 0, 0x20, 0x03, 200, 0xFE])
+    # PITCH 0x4000 = 2^14 -> 45°, ROLL 0xC000 -> -45°, BAT_LVL 200 -> 78.125 %, VALID 0xBE: bit 6 (PITCH) is 0.
+    data = bytes([5, 0x10, 0x00, 0x00, 0x40, 0x00, 0xC0, 0, 0, 0, 0, 0x20, 0x03, 200, 0xBE])
     info = decode_reply(profile, profile.find("GET_TEL"), bytes([0]) + data)
     assert info.ok
     fields = dict(info.fields)
     assert fields["TLM_NUM"] == "5"
     assert fields["SPEED"] == "16"
-    assert fields["PITCH"] == "-1"
+    assert fields["PITCH"] == "45°"
+    assert fields["ROLL"] == "-45°"
     assert fields["DIST"] == "800"
-    assert fields["VALID"] == "254"
+    assert fields["BAT_LVL"] == "78.12 %"
+    assert fields["VALID"] == "190"
+    valid = {v.spec.name: v.valid for v in info.values}
+    assert valid["PITCH"] is False
+    assert valid["SPEED"] is True and valid["BAT_LVL"] is True
+    assert valid["TLM_NUM"] is None  # no validity bit
     assert info.summary().startswith("ACK 0: команда принята")
 
 

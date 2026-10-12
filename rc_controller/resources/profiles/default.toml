@@ -67,7 +67,10 @@ crc = "CRC-8/MAXIM-DOW"     # полином 0x31 (x^8+x^5+x^4+1), init 0x00, с
 #  code        — байт CODE
 #  params      — параметры по порядку; type: int8, uint8, int16, uint16, int32, uint32;
 #                min/max необязательны (по умолчанию — весь диапазон типа)
-#  reply       — как разбирать поле DATA ответа (необязательно)
+#  reply       — как разбирать поле DATA ответа (необязательно); у поля можно задать
+#                scale (множитель) и unit (единица), valid_bit — номер бита в маске
+#                достоверности, и valid_mask = true — у самой маски. Разобранный ответ
+#                показывает панель «Телеметрия».
 #  description — описание для справки
 #
 #  Новая команда = новый блок [[command]]. Пример:
@@ -103,17 +106,19 @@ description = "Скорость и угол одной командой"
 name = "GET_TEL"
 code = 0x04
 description = "Запрос телеметрии"
-# Раскладка телеметрии. Значения выводятся «как есть».
+# Раскладка телеметрии. Углы пересчитываются в градусы (Y / 2^15 · 90 = 90 / 32768),
+# заряд — в проценты (Y / 2^8 · 100). SPEED, RPM_* и DIST выводятся «как есть».
+# valid_bit — бит в VALID: 0 значит, что датчик не дал достоверных данных.
 reply = [
     { name = "TLM_NUM", type = "uint8", description = "номер телеметрии" },
-    { name = "SPEED", type = "int16", description = "скорость (акселерометр)" },
-    { name = "PITCH", type = "int16", description = "крен" },
-    { name = "ROLL", type = "int16", description = "тангаж" },
-    { name = "RPM_MAG", type = "int16", description = "обороты, магнитный тахометр" },
-    { name = "RPM_OPT", type = "int16", description = "обороты, оптический тахометр" },
-    { name = "DIST", type = "uint16", description = "расстояние до препятствия" },
-    { name = "BAT_LVL", type = "uint8", description = "заряд батареи" },
-    { name = "VALID", type = "uint8", description = "маска достоверности" },
+    { name = "SPEED", type = "int16", description = "скорость (акселерометр)", valid_bit = 7 },
+    { name = "PITCH", type = "int16", description = "крен", scale = 0.00274658203125, unit = "°", valid_bit = 6 },
+    { name = "ROLL", type = "int16", description = "тангаж", scale = 0.00274658203125, unit = "°", valid_bit = 5 },
+    { name = "RPM_MAG", type = "int16", description = "обороты, магнитный тахометр", valid_bit = 4 },
+    { name = "RPM_OPT", type = "int16", description = "обороты, оптический тахометр", valid_bit = 3 },
+    { name = "DIST", type = "uint16", description = "расстояние до препятствия", valid_bit = 2 },
+    { name = "BAT_LVL", type = "uint8", description = "заряд батареи", scale = 0.390625, unit = " %", valid_bit = 1 },
+    { name = "VALID", type = "uint8", description = "маска достоверности", valid_mask = true },
 ]
 
 [[command]]
@@ -194,3 +199,36 @@ throttle = "auto"           # auto — курки (RT вперёд, LT наза�
 steering = "left_stick"     # left_stick / right_stick — горизонталь стика
 deadzone = 0.15             # мёртвая зона стиков и курков (0…1)
 stop_button = "B"           # аварийная остановка: A, B, X, Y, LB, RB, BACK, START
+
+
+# ---------------------------------------------------------------------------
+#  Кнопки (панель «Кнопки» справа в окне программы)
+# ---------------------------------------------------------------------------
+#  Кнопка отправляет команду протокола (как в терминале) по щелчку или по клавише.
+#  Удобнее настраивать их в самой программе: «＋ Добавить» и правый щелчок по кнопке —
+#  программа сама перепишет блоки [[button]] ниже (комментарии внутри них не сохранятся).
+#
+#  label   — надпись (необязательно; по умолчанию — сама команда)
+#  command — команда или список команд: "LED 0" или ["SET_SPEED 0", "LED 1"]
+#  key     — клавиша (необязательно): "1", "H", "F2", "Num+1" (цифровой блок), "Ctrl+L".
+#            Нельзя: клавиши управления (W A S D, Пробел), Esc, F1, F5, Ctrl+R, Ctrl+S, Ctrl+Q.
+
+[[button]]
+label = "Свет вкл"
+command = "LED 0"
+key = "1"
+
+[[button]]
+label = "Свет выкл"
+command = "LED 1"
+key = "2"
+
+[[button]]
+label = "Телеметрия"
+command = "GET_TEL"
+key = "3"
+
+[[button]]
+label = "Версия"
+command = "VERSION 0"
+key = "4"

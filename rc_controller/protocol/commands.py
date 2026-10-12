@@ -32,16 +32,30 @@ class EncodedCommand:
 
 
 @dataclass(frozen=True)
+class FieldValue:
+    """One decoded field of a reply's DATA part."""
+
+    spec: FieldSpec
+    raw: int
+    text: str  # scaled, with unit
+    valid: bool | None = None  # from the reply's validity mask; None if the field has no validity bit
+
+
+@dataclass(frozen=True)
 class ReplyInfo:
     ack: int | None
     ack_text: str
     data: bytes
-    fields: tuple[tuple[str, str], ...] = ()
+    values: tuple[FieldValue, ...] = ()
     note: str = ""
 
     @property
     def ok(self) -> bool:
         return self.ack == 0
+
+    @property
+    def fields(self) -> tuple[tuple[str, str], ...]:
+        return tuple((v.spec.name, v.text) for v in self.values)
 
     def summary(self) -> str:
         if self.ack is None:
@@ -148,7 +162,7 @@ DRIVE_VARIABLES = ("speed", "angle", "left", "right")
 
 
 def check_profile_templates(profile: Profile) -> None:
-    """Fail at load time if a drive/stop/keepalive template cannot be encoded."""
+    """Fail at load time if a drive/stop/keepalive template or a button command cannot be encoded."""
     drive = profile.drive
     checks: list[tuple[str, str, list[dict[str, int]]]] = []
     extremes = [
@@ -177,6 +191,14 @@ def check_profile_templates(profile: Profile) -> None:
                 detail = ", ".join(f"{k}={v}" for k, v in values.items())
                 suffix = f" (при {detail})" if detail else ""
                 raise ProfileError(f"{where}: {exc}{suffix}") from None
+
+    # Button commands are sent as written, not rendered as templates.
+    for i, button in enumerate(profile.buttons):
+        for line in button.command:
+            try:
+                encode_command(profile, line)
+            except CommandError as exc:
+                raise ProfileError(f"button[{i + 1}].command: {exc}") from None
 
 
 def _decode_int(data: bytes, offset: int, size: int, signed: bool, byte_order: str) -> int:
@@ -216,7 +238,7 @@ def decode_reply(profile: Profile, request: CommandSpec | None, payload: bytes) 
         return ReplyInfo(ack=None, ack_text="", data=b"")
     ack = payload[0]
     data = payload[1:]
-    fields: list[tuple[str, str]] = []
+    raws: list[tuple[FieldSpec, int]] = []
     note = ""
     if request is not None and request.reply and data:
         offset = 0
@@ -224,9 +246,19 @@ def decode_reply(profile: Profile, request: CommandSpec | None, payload: bytes) 
             if offset + spec.size > len(data):
                 note = "данных меньше, чем описано в профиле"
                 break
-            raw = _decode_int(data, offset, spec.size, spec.signed, profile.byte_order)
-            fields.append((spec.name, _format_field(spec, raw)))
+            raws.append((spec, _decode_int(data, offset, spec.size, spec.signed, profile.byte_order)))
             offset += spec.size
         if offset < len(data) and not note:
             note = f"ещё {len(data) - offset} байт: {hex_bytes(data[offset:])}"
-    return ReplyInfo(ack=ack, ack_text=profile.ack_text(ack), data=data, fields=tuple(fields), note=note)
+
+    mask = next((raw for spec, raw in raws if spec.valid_mask), None)
+    values = tuple(
+        FieldValue(
+            spec,
+            raw,
+            _format_field(spec, raw),
+            None if spec.valid_bit is None or mask is None else bool(mask >> spec.valid_bit & 1),
+        )
+        for spec, raw in raws
+    )
+    return ReplyInfo(ack=ack, ack_text=profile.ack_text(ack), data=data, values=values, note=note)

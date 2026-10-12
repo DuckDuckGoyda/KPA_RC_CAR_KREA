@@ -19,7 +19,9 @@ from PyQt6.QtWidgets import (
 
 from .. import __version__
 from ..paths import RESOURCES, help_dir, logs_dir, macros_dir, profiles_dir, settings_path
-from ..protocol.profile import Profile, ProfileError, load_profile
+from ..protocol.commands import CommandError
+from ..protocol.profile import ButtonSpec, Profile, ProfileError, load_profile
+from ..protocol.profile_writer import save_buttons
 from ..runtime.drive_controller import DriveController
 from ..runtime.echo_test import EchoTester
 from ..runtime.gamepad import GamepadPoller, GamepadState, map_gamepad
@@ -27,13 +29,15 @@ from ..runtime.link import LinkManager, LinkState, LogEntry, NotConnectedError
 from ..runtime.macro_runner import MacroRunner
 from ..runtime.session_log import SessionLogger
 from ..runtime.transport import SerialTransport
+from .button_panel import ButtonPanel
 from .connection_bar import ConnectionBar
 from .drive_panel import DrivePanel
 from .echo_panel import EchoPanel
 from .help_window import HelpWindow
-from .keyboard import KeyMap, is_text_input
+from .keyboard import KeyMap, button_keymap, is_text_input
 from .log_panel import LogPanel
 from .macro_panel import MacroPanel
+from .telemetry_panel import TelemetryPanel
 from .terminal_panel import TerminalPanel
 from .widgets import app_icon
 
@@ -48,7 +52,7 @@ class MainWindow(QMainWindow):
         self.setWindowIcon(app_icon())
 
         self.profile_path, self.profile = self._initial_profile()
-        self.keymap = KeyMap(self.profile.keys.as_dict())
+        self.keymap, self.button_keys = self._key_maps(self.profile)
 
         # ---- runtime
         self.transport = SerialTransport(self)
@@ -69,6 +73,13 @@ class MainWindow(QMainWindow):
         self.terminal = TerminalPanel(self.link)
         self.macro_panel = MacroPanel(macros_dir(), self.profile)
         self.echo_panel = EchoPanel(self.echo)
+        self.button_panel = ButtonPanel(self.profile)
+        self.telemetry_panel = TelemetryPanel()
+        right = QWidget()
+        right_layout = QVBoxLayout(right)
+        right_layout.setContentsMargins(0, 0, 0, 0)
+        right_layout.addWidget(self.button_panel)
+        right_layout.addWidget(self.telemetry_panel, 1)
 
         self.tabs = QTabWidget()
         self.tabs.addTab(self.log_panel, "Журнал")
@@ -79,9 +90,11 @@ class MainWindow(QMainWindow):
         splitter = QSplitter()
         splitter.addWidget(self.drive_panel)
         splitter.addWidget(self.tabs)
+        splitter.addWidget(right)
         splitter.setStretchFactor(0, 0)
         splitter.setStretchFactor(1, 1)
-        splitter.setSizes([300, 900])
+        splitter.setStretchFactor(2, 0)
+        splitter.setSizes([300, 760, 230])
 
         central = QWidget()
         layout = QVBoxLayout(central)
@@ -120,10 +133,15 @@ class MainWindow(QMainWindow):
         # Fall back to the bundled copy, which is covered by the tests.
         return BUNDLED_PROFILE, load_profile(BUNDLED_PROFILE)
 
+    @staticmethod
+    def _key_maps(profile: Profile) -> tuple[KeyMap, KeyMap]:
+        drive_keys = profile.keys.as_dict()
+        return KeyMap(drive_keys), button_keymap([b.key for b in profile.buttons], drive_keys)
+
     def _read_profile(self, path: Path) -> Profile | None:
         try:
             profile = load_profile(path)
-            KeyMap(profile.keys.as_dict())
+            self._key_maps(profile)
         except (ProfileError, ValueError) as exc:
             QMessageBox.critical(
                 self,
@@ -175,6 +193,7 @@ class MainWindow(QMainWindow):
         self.link.state_changed.connect(self._on_link_state)
         self.link.stats_changed.connect(bar.set_stats)
         self.link.log_entry.connect(self._on_log_entry)
+        self.link.reply_received.connect(self.telemetry_panel.on_reply)
 
         self.drive.output_changed.connect(self.drive_panel.set_output)
         self.drive.keys_changed.connect(self.drive_panel.set_keys)
@@ -194,6 +213,9 @@ class MainWindow(QMainWindow):
             lambda ok, message: self.link.log_event(f"макрос {message}", "macro", "ok" if ok else "warn")
         )
         self.echo_panel.finished.connect(lambda text, ok: self.link.log_event(text, "echo", "ok" if ok else "warn"))
+
+        self.button_panel.triggered.connect(self._press_button)
+        self.button_panel.changed.connect(self._save_buttons)
 
         self.gamepad.state_changed.connect(self._on_gamepad_state)
         self.gamepad.button_pressed.connect(self._on_gamepad_button)
@@ -256,12 +278,13 @@ class MainWindow(QMainWindow):
         self.runner.abort("профиль перезагружен")
         self.profile_path = path
         self.profile = profile
-        self.keymap = KeyMap(profile.keys.as_dict())
+        self.keymap, self.button_keys = self._key_maps(profile)
         self.link.set_profile(profile)
         self.link.set_keepalive_enabled(self.connection_bar.keepalive_check.isChecked())
         self.drive.set_profile(profile)
         self.terminal.set_profile(profile)
         self.macro_panel.set_profile(profile)
+        self.button_panel.set_profile(profile)
         if self.help_window is not None:
             self.help_window.set_profile(profile)
         if not self.transport.is_open:
@@ -305,6 +328,8 @@ class MainWindow(QMainWindow):
 
     def _on_link_state(self, state: LinkState) -> None:
         self.connection_bar.set_state(state, self.transport.port)
+        if state == LinkState.OPEN:
+            self.telemetry_panel.clear()  # a new session: old values would only mislead
 
     def _on_open_failed(self, message: str) -> None:
         if message == "подключение отменено":
@@ -350,6 +375,29 @@ class MainWindow(QMainWindow):
         except RuntimeError as exc:
             QMessageBox.information(self, "Макрос", str(exc))
 
+    # ------------------------------------------------------------------ button pad
+
+    def _press_button(self, index: int) -> None:
+        if not 0 <= index < len(self.profile.buttons):
+            return
+        self.button_panel.flash(index)
+        for line in self.profile.buttons[index].command:
+            try:
+                self.link.send_command(line, "button")
+            except (CommandError, NotConnectedError) as exc:
+                self.statusBar().showMessage(f"«{self.profile.buttons[index].title}»: {exc}", 3000)
+                return
+
+    def _save_buttons(self, buttons: tuple[ButtonSpec, ...]) -> None:
+        try:
+            save_buttons(self.profile_path, buttons)
+        except ProfileError as exc:
+            QMessageBox.warning(self, "Кнопки", f"Файл {self.profile_path.name}:\n\n{exc}")
+            self.button_panel.set_profile(self.profile)
+            return
+        self.switch_profile(self.profile_path)
+        self.statusBar().showMessage(f"Кнопки сохранены в {self.profile_path.name}", 3000)
+
     def _on_gamepad_state(self, state: GamepadState) -> None:
         if self.profile.gamepad.enabled:
             self.drive.set_gamepad(*map_gamepad(state, self.profile.gamepad))
@@ -388,6 +436,13 @@ class MainWindow(QMainWindow):
                     focus.clearFocus()
                     self.drive_panel.setFocus()
             return True
+
+        if not typing and etype == QEvent.Type.KeyPress:
+            button = self.button_keys.action_for(event)
+            if button is not None:
+                if not event.isAutoRepeat():
+                    self._press_button(int(button) - 1)
+                return True
 
         action = self.keymap.action_for(event)
         if action is None:
