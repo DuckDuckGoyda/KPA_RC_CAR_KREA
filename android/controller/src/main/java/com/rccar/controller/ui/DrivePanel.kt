@@ -155,7 +155,6 @@ class DrivePanel(context: Context) : FrameLayout(context) {
             val side = ctx.vertical()
             // The indicator and the settings share what the status and STOP leave; on a short
             // screen the settings scroll instead of squeezing the indicator away.
-            indicator.minimumHeight = ctx.dp(70)
             side.add(indicator, MATCH, 0, 1f)
             side.add(status)
             side.add(stopButton, MATCH, stopHeight, margin = ctx.dp(4))
@@ -167,7 +166,6 @@ class DrivePanel(context: Context) : FrameLayout(context) {
         } else {
             val root = ctx.vertical(pad)
             val top = ctx.horizontal()
-            indicator.minimumHeight = 0
             top.add(indicator, 0, ctx.dp(110), 1f)
             top.add(status, 0, WRAP, 1.3f)
             root.add(top)

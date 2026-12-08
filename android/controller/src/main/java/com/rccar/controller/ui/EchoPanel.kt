@@ -113,7 +113,7 @@ class EchoPanel(context: Context, private val tester: EchoTester) : LinearLayout
         startButton.isEnabled = false
         postDelayed({
             startButton.isEnabled = true
-            if (!tester.running) begin()
+            if (!tester.running) start() // checks again: the car may have been driven meanwhile
         }, delay)
     }
 

@@ -192,6 +192,21 @@ class RuntimeTest {
     }
 
     @Test
+    fun stopNowReplyIsRecognised() {
+        val s = setup()
+        s.link.sendStopNow()
+        sched.advance(4.0)
+        s.transport.dataReceived.emit(reply(s.profile, 0))
+        val rx = s.entries.last()
+        assertEquals("rx", rx.direction)
+        assertEquals("команда принята", rx.status)
+        assertEquals(4.0, rx.rttMs!!, 1.0)
+        assertEquals(LinkState.OK, s.link.state)
+        s.transport.dataReceived.emit(s.transport.written[0]) // a loopback echoes the frame itself
+        assertEquals("эхо", s.entries.last().status)
+    }
+
+    @Test
     fun stopNowWhilePausedAndWhenClosed() {
         val s = setup()
         s.link.setPaused(true)

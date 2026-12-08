@@ -139,6 +139,8 @@ class MainActivity : Activity() {
     private var devicesInitialised = false
     private var closing = false
     private var listRequestedByUser = false
+    /** Counts connect attempts, so a delayed close cannot hit a connection made after it was scheduled. */
+    private var connection = 0
 
     private val inputListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) = updateGamepadStatus()
@@ -197,6 +199,7 @@ class MainActivity : Activity() {
         // The root holds the focus, so keys from a hardware keyboard reach the controls rather
         // than clicking whichever button happened to be focused.
         root.isFocusableInTouchMode = true
+        root.defaultFocusHighlightEnabled = false
         root.add(connectionBar)
 
         val tabs = horizontal()
@@ -391,6 +394,8 @@ class MainActivity : Activity() {
         val newProfile = readProfile(file) ?: return
         val moving = runner.running || !drive.output.values.isZero
         runner.abort("профиль перезагружен")
+        // Stop with the commands the car understands now: the new profile may speak differently.
+        if (moving && transport.isOpen) link.sendStopNow()
         profileFile = file
         profile = newProfile
         keyMaps(newProfile).let { (d, b) -> driveKeys = d; buttonKeys = b }
@@ -567,6 +572,7 @@ class MainActivity : Activity() {
         }
         pendingConnect = null
         prefs().putString("device", port.device).apply()
+        connection += 1
         transport.open(port)
     }
 
@@ -583,7 +589,8 @@ class MainActivity : Activity() {
             // moment to leave before closing.
             if (moving) drive.emergencyStop()
             link.sendStopNow()
-            scheduler.schedule(STOP_BEFORE_CLOSE_MS) { transport.close() }
+            val session = connection
+            scheduler.schedule(STOP_BEFORE_CLOSE_MS) { if (session == connection) transport.close() } // not a newer one
         } else {
             transport.close()
         }
@@ -618,7 +625,8 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ driving
 
     private fun emergencyStop() {
-        drive.emergencyStop() // also ends an echo test, see drive.emergency
+        link.sendStopNow() // at once, even while a reply to an earlier command is still awaited
+        drive.emergencyStop() // the queued stop is retried until the car confirms; also ends an echo test
     }
 
     private fun runMacro(steps: List<FlatStep>, name: String) {

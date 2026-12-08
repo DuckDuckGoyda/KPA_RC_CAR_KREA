@@ -74,6 +74,9 @@ private class Request(
     var sentAt = 0.0
 }
 
+/** A stop frame written by [LinkManager.sendStopNow]: its reply is not awaited, but recognised. */
+private class Unawaited(val command: EncodedCommand, val frame: ByteArray, val sentAt: Double)
+
 /** Show text as text and binary as hex, whichever reads better. */
 fun previewBytes(data: ByteArray, limit: Int = 64): String {
     val clipped = data.copyOfRange(0, minOf(limit, data.size))
@@ -109,6 +112,7 @@ class LinkManager(private val transport: Transport, profile: Profile, private va
     private var inFlight: Request? = null
     private val recentTimeouts = LinkedHashMap<Int, Request>()
     private val recentSent = ArrayDeque<ByteArray>()
+    private val unawaited = LinkedHashMap<Int, Unawaited>()
     private var sqn = 0
 
     private val replyTimer = Timer(scheduler, singleShot = true) { onReplyTimeout() }
@@ -208,6 +212,9 @@ class LinkManager(private val transport: Transport, profile: Profile, private va
             if (!transport.write(frame)) return
             stats.txPackets += 1
             stats.txBytes += frame.size
+            remember(frame)
+            unawaited[sqn] = Unawaited(command, frame, scheduler.nowMs())
+            while (unawaited.size > 32) unawaited.remove(unawaited.keys.first())
             log("tx", "stop", "packet", command.text, data = frame, sqn = sqn, status = "без ожидания ответа", level = "warn")
         }
         statsChanged.emit(stats)
@@ -270,8 +277,7 @@ class LinkManager(private val transport: Transport, profile: Profile, private va
         if (!transport.write(frame)) return // transport closed itself; onClosed cleans up
         stats.txPackets += 1
         stats.txBytes += frame.size
-        recentSent.addLast(frame)
-        while (recentSent.size > 32) recentSent.removeFirst()
+        remember(frame)
         val status = if (request.attempt > 1) "повтор ${request.attempt - 1}" else ""
         log("tx", request.source, "packet", request.command.text, data = frame, sqn = sqn, status = status)
         if (profile.link.waitForReply) {
@@ -350,6 +356,21 @@ class LinkManager(private val transport: Transport, profile: Profile, private va
             return
         }
 
+        val direct = unawaited[frame.sqn]
+        if (direct != null && !frame.raw.contentEquals(direct.frame)) { // the car answers a direct stop
+            unawaited.remove(frame.sqn)
+            val rtt = now - direct.sentAt
+            val info = decodeReply(profile, direct.command.spec, frame.payload)
+            log(
+                "rx", "stop", "packet", "${direct.command.name} → ${info.summary()}",
+                data = frame.raw, sqn = frame.sqn, status = if (info.ack != null) info.ackText else "пусто",
+                rttMs = rtt, level = if (info.ok) "ok" else "error",
+            )
+            markAlive(rtt)
+            replyReceived.emit(ReplyEvent(direct.command, info, time = scheduler.wallMs()))
+            return
+        }
+
         val late = recentTimeouts.remove(frame.sqn)
         if (late != null) {
             val rtt = now - late.sentAt
@@ -401,6 +422,12 @@ class LinkManager(private val transport: Transport, profile: Profile, private va
         schedulePump()
     }
 
+    /** Frames we sent lately, to recognise them when a loopback (or a confused module) echoes them back. */
+    private fun remember(frame: ByteArray) {
+        recentSent.addLast(frame)
+        while (recentSent.size > 32) recentSent.removeFirst()
+    }
+
     private fun markAlive(rtt: Double?) {
         stats.consecutiveFailures = 0
         if (rtt != null) {
@@ -439,6 +466,7 @@ class LinkManager(private val transport: Transport, profile: Profile, private va
         parser = makeParser()
         recentTimeouts.clear()
         recentSent.clear()
+        unawaited.clear()
         stats = LinkStats()
         setState(LinkState.OPEN)
         log("event", "link", "event", "подключено: ${port.description.ifEmpty { port.device }} (${KIND_LABELS[port.kind]})", level = "ok")

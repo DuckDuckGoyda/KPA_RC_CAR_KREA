@@ -32,10 +32,12 @@ class BluetoothTransport(context: Context, private val scheduler: Scheduler) : T
     private var state = State.CLOSED
     private var current: PortInfo? = null
     @Volatile private var generation = 0
-    /** A socket being connected by the attempt of generation [gen]; closing it aborts connect(). */
-    private class Attempt(val gen: Int, val socket: BluetoothSocket)
-
-    @Volatile private var pending: Attempt? = null
+    /**
+     * The socket the current attempt is connecting; closing it aborts connect(). Stored and taken
+     * under [pendingLock] together with the generation check, so a cancel either finds the socket
+     * or the attempt sees it was cancelled, and an abandoned attempt never stores its socket.
+     */
+    private var pending: BluetoothSocket? = null
     private val pendingLock = Any()
     private var socket: BluetoothSocket? = null
     private var writer: ExecutorService? = null
@@ -80,10 +82,13 @@ class BluetoothTransport(context: Context, private val scheduler: Scheduler) : T
 
     override fun cancelOpen() {
         if (state != State.CONNECTING) return
-        generation++
+        val connecting = synchronized(pendingLock) {
+            generation++
+            pending.also { pending = null }
+        }
         state = State.CLOSED
         current = null
-        closeQuietly(pending?.socket)
+        closeQuietly(connecting)
         openFailed.emit(CANCELLED)
     }
 
@@ -158,11 +163,14 @@ class BluetoothTransport(context: Context, private val scheduler: Scheduler) : T
                 if (firstError == null) firstError = e
                 continue
             }
-            val attempt = Attempt(gen, s)
-            synchronized(pendingLock) { pending = attempt }
+            val stored = synchronized(pendingLock) {
+                (gen == generation).also { live -> if (live) pending = s }
+            }
+            if (!stored) { // cancelled between creating the socket and storing it
+                closeQuietly(s)
+                throw IOException(CANCELLED)
+            }
             try {
-                // A cancel between creating the socket and storing it would have missed it.
-                if (gen != generation) throw IOException(CANCELLED)
                 s.connect()
                 return s
             } catch (e: IOException) {
@@ -171,7 +179,7 @@ class BluetoothTransport(context: Context, private val scheduler: Scheduler) : T
                 if (firstError == null) firstError = e
             } finally {
                 // An abandoned attempt must not clear the socket of a newer one.
-                synchronized(pendingLock) { if (pending === attempt) pending = null }
+                synchronized(pendingLock) { if (pending === s) pending = null }
             }
         }
         throw firstError ?: IOException("не удалось подключиться")
