@@ -19,7 +19,8 @@ object TestSupport {
 
     /** The phone's own help pages (assets/help_android), sorted as the help dialog lists them. */
     val androidHelpPages: List<File> by lazy {
-        val folder = File(resources.parentFile.parentFile, "android/controller/src/main/assets/help_android")
+        val root = resources.parentFile?.parentFile ?: error("repository root not found above $resources")
+        val folder = File(root, "android/controller/src/main/assets/help_android")
         folder.listFiles { f -> f.isFile && f.name.endsWith(".md") }.orEmpty().sortedBy { it.name }
     }
 
