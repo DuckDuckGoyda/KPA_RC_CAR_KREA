@@ -245,9 +245,8 @@ class MainActivity : Activity() {
         link.replyReceived.connect { telemetryPanel.onReply(it) }
 
         drive.outputChanged.connect { drivePanel.setOutput(it) }
-        drive.keysChanged.connect { drivePanel.setKeys(it) }
         drive.emergency.connect {
-            drivePanel.releaseSticks() // a finger still on a stick must let go and touch again
+            drivePanel.releaseStick() // a finger still on the pad must lift and touch again
             toast("Аварийная остановка")
         }
         drivePanel.onStop = { emergencyStop() }
@@ -260,7 +259,6 @@ class MainActivity : Activity() {
             drive.setSensitivity(throttle, steer)
             prefs().putInt("sens_throttle", drivePanel.throttlePercent).putInt("sens_steer", drivePanel.steerPercent).apply()
         }
-        drivePanel.onStickModeChanged = { one -> prefs().putBoolean("one_stick", one).apply() }
 
         macroPanel.onRun = { steps, name -> runMacro(steps, name) }
         macroPanel.onStopRequested = { runner.abort("остановлен") }
@@ -292,7 +290,6 @@ class MainActivity : Activity() {
 
     private fun restoreSettings() {
         val s = storage.settings
-        drivePanel.setStickMode(s.getBoolean("one_stick", false))
         drivePanel.setSpeedLimit(s.getInt("speed_limit", 100))
         drivePanel.setSensitivity(s.getInt("sens_throttle", 100), s.getInt("sens_steer", 100))
         selectTab(s.getInt("tab", TAB_DRIVE).coerceIn(0, TAB_NAMES.size - 1))
@@ -306,7 +303,7 @@ class MainActivity : Activity() {
             tab.background = if (selected) rounded(Palette.BLUE, dp(16).toFloat()) else null
         }
         tabContents.forEachIndexed { i, view -> view.visibility = if (i == index) View.VISIBLE else View.GONE }
-        if (index != TAB_DRIVE) drivePanel.releaseSticks()
+        if (index != TAB_DRIVE) drivePanel.releaseStick()
         prefs().putInt("tab", index).apply()
     }
 
@@ -666,13 +663,7 @@ class MainActivity : Activity() {
             gamepadConnected = connected
             link.logEvent(if (pad != null) "геймпад подключён (${pad.name})" else "геймпад отключён")
         }
-        if (!connected) drive.setGamepad(0.0, 0.0)
-        if (!profile.gamepad.enabled) {
-            drive.setGamepad(0.0, 0.0)
-            drivePanel.setGamepadStatus(false, "отключён в профиле")
-            return
-        }
-        drivePanel.setGamepadStatus(connected, if (pad != null) "подключён (${pad.name})" else "не найден")
+        if (!connected || !profile.gamepad.enabled) drive.setGamepad(0.0, 0.0)
     }
 
     override fun dispatchGenericMotionEvent(event: MotionEvent): Boolean {
@@ -915,7 +906,7 @@ class MainActivity : Activity() {
         super.onPause()
         // Key and stick releases go elsewhere once we are not in front.
         drive.releaseAll()
-        drivePanel.releaseSticks()
+        drivePanel.releaseStick()
         drive.setGamepad(0.0, 0.0)
     }
 

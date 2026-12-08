@@ -6,6 +6,7 @@ import android.graphics.DashPathEffect
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.TypedValue
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import kotlin.math.hypot
@@ -67,15 +68,17 @@ class DriveIndicator(context: Context) : View(context) {
 }
 
 /**
- * On-screen stick. [axis]: VERTICAL (throttle only), HORIZONTAL (steering only) or BOTH.
- * Springs back to the middle when released; each stick follows its own finger, so two can be used at once.
+ * The drive pad: put a finger anywhere on it and that point becomes the centre; dragging up/down
+ * is throttle, left/right is steering, both at once. Letting go returns to zero.
  */
-class StickView(context: Context, var axis: Int, var title: String) : View(context) {
+class StickView(context: Context) : View(context) {
     /** throttle (+ = forward), steer (+ = right), both -1..1. */
     var onMove: ((Double, Double) -> Unit)? = null
     var accent = Palette.TEAL
 
     private var pointerId = -1
+    private var originX = 0f
+    private var originY = 0f
     private var x = 0.0
     private var y = 0.0
     private val density = resources.displayMetrics.density
@@ -83,16 +86,20 @@ class StickView(context: Context, var axis: Int, var title: String) : View(conte
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
     private val text = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
-        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 13f, resources.displayMetrics)
+        textSize = TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 15f, resources.displayMetrics)
         color = Palette.GREY
     }
 
     val active: Boolean get() = pointerId != -1
 
-    /** Let go programmatically (app paused, emergency stop). */
+    /** Finger travel for full speed or full lock. */
+    private fun travel(): Float = (min(width, height) * 0.3f).coerceIn(48 * density, 110 * density)
+
+    /** Let go programmatically (app paused, emergency stop): the finger must lift and touch again. */
     fun reset() {
         pointerId = -1
         set(0.0, 0.0)
+        invalidate()
     }
 
     private fun set(nx: Double, ny: Double) {
@@ -103,37 +110,16 @@ class StickView(context: Context, var axis: Int, var title: String) : View(conte
         onMove?.invoke(y, x)
     }
 
-    private fun knobRadius() = min(width, height) * 0.16f
-
-    private fun track(): RectF {
-        val k = knobRadius()
-        val w = width.toFloat()
-        val h = height.toFloat()
-        return when (axis) {
-            VERTICAL -> RectF(w / 2 - k * 1.2f, k * 0.4f, w / 2 + k * 1.2f, h - k * 0.4f)
-            HORIZONTAL -> RectF(k * 0.4f, h / 2 - k * 1.2f, w - k * 0.4f, h / 2 + k * 1.2f)
-            else -> {
-                val side = min(w, h) - k * 0.8f
-                RectF((w - side) / 2, (h - side) / 2, (w + side) / 2, (h + side) / 2)
-            }
-        }
-    }
-
     private fun follow(px: Float, py: Float) {
-        val t = track()
-        val k = knobRadius()
-        val rx = (t.width() / 2 - k).coerceAtLeast(1f)
-        val ry = (t.height() / 2 - k).coerceAtLeast(1f)
-        var nx = if (axis == VERTICAL) 0.0 else ((px - t.centerX()) / rx).toDouble()
-        var ny = if (axis == HORIZONTAL) 0.0 else (-(py - t.centerY()) / ry).toDouble()
-        if (axis == BOTH) {
-            val r = hypot(nx, ny)
-            if (r > 1) {
-                nx /= r
-                ny /= r
-            }
+        val r = travel()
+        var nx = ((px - originX) / r).toDouble()
+        var ny = ((originY - py) / r).toDouble()
+        val length = hypot(nx, ny)
+        if (length > 1) {
+            nx /= length
+            ny /= length
         }
-        set(nx.coerceIn(-1.0, 1.0), ny.coerceIn(-1.0, 1.0))
+        set(nx, ny)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -142,8 +128,11 @@ class StickView(context: Context, var axis: Int, var title: String) : View(conte
                 if (pointerId == -1) {
                     val index = event.actionIndex
                     pointerId = event.getPointerId(index)
+                    originX = event.getX(index)
+                    originY = event.getY(index)
                     parent?.requestDisallowInterceptTouchEvent(true)
-                    follow(event.getX(index), event.getY(index))
+                    performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    invalidate()
                 }
             }
             MotionEvent.ACTION_MOVE -> {
@@ -160,43 +149,30 @@ class StickView(context: Context, var axis: Int, var title: String) : View(conte
 
     override fun onDraw(canvas: Canvas) {
         if (width == 0 || height == 0) return
-        val t = track()
-        val k = knobRadius()
-        val radius = min(t.width(), t.height()) / 2
+        val corner = 16 * density
         fill.color = Palette.PANEL
-        canvas.drawRoundRect(t, radius, radius, fill)
+        canvas.drawRoundRect(0f, 0f, width.toFloat(), height.toFloat(), corner, corner, fill)
         stroke.color = Palette.MID
         stroke.strokeWidth = density
-        canvas.drawRoundRect(t, radius, radius, stroke)
-        if (axis != HORIZONTAL) canvas.drawLine(t.left + radius * 0.3f, t.centerY(), t.right - radius * 0.3f, t.centerY(), stroke)
-        if (axis != VERTICAL) canvas.drawLine(t.centerX(), t.top + radius * 0.3f, t.centerX(), t.bottom - radius * 0.3f, stroke)
+        canvas.drawRoundRect(density, density, width - density, height - density, corner, corner, stroke)
 
-        when (axis) {
-            VERTICAL -> {
-                canvas.drawText("▲", t.centerX(), t.top + k * 0.9f, text)
-                canvas.drawText("▼", t.centerX(), t.bottom - k * 0.5f, text)
-            }
-            HORIZONTAL -> {
-                canvas.drawText("◀", t.left + k * 0.7f, t.centerY() - (text.ascent() + text.descent()) / 2, text)
-                canvas.drawText("▶", t.right - k * 0.7f, t.centerY() - (text.ascent() + text.descent()) / 2, text)
-            }
+        if (!active) {
+            val cy = height / 2f
+            canvas.drawText("Коснитесь и ведите пальцем", width / 2f, cy - text.descent(), text)
+            canvas.drawText("вверх — вперёд, в стороны — руль", width / 2f, cy - text.ascent() + 4 * density, text)
+            return
         }
-        if (!active) canvas.drawText(title, width / 2f, if (axis == HORIZONTAL) t.top - 6 * density else height - 2 * density - text.descent(), text)
-
-        val rx = t.width() / 2 - k
-        val ry = t.height() / 2 - k
-        val kx = t.centerX() + (x * rx).toFloat()
-        val ky = t.centerY() - (y * ry).toFloat()
-        fill.color = if (active) accent else Palette.GREY
-        canvas.drawCircle(kx, ky, k, fill)
-        stroke.color = 0x33000000
-        canvas.drawCircle(kx, ky, k, stroke)
-    }
-
-    companion object {
-        const val VERTICAL = 0
-        const val HORIZONTAL = 1
-        const val BOTH = 2
+        val r = travel()
+        stroke.color = Palette.MID
+        stroke.strokeWidth = 2 * density
+        canvas.drawCircle(originX, originY, r, stroke)
+        val kx = originX + (x * r).toFloat()
+        val ky = originY - (y * r).toFloat()
+        stroke.color = accent
+        stroke.strokeWidth = 3 * density
+        canvas.drawLine(originX, originY, kx, ky, stroke)
+        fill.color = accent
+        canvas.drawCircle(kx, ky, 22 * density, fill)
     }
 }
 

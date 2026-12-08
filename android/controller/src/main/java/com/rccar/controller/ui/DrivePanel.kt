@@ -70,33 +70,22 @@ class DrivePanel(context: Context) : FrameLayout(context) {
     var onSpeedLimit: (Double) -> Unit = {}
     var onSensitivity: (Double, Double) -> Unit = { _, _ -> }
     var onTouch: (Double, Double) -> Unit = { _, _ -> }
-    var onStickModeChanged: (Boolean) -> Unit = {}
 
     private var mode = "speed_angle"
     private var accel = 2.0
     private var steerRate = 5.0
     private var landscape = false
-    var oneStick = false
-        private set
-    private var touchThrottle = 0.0
-    private var touchSteer = 0.0
 
     private val indicator = DriveIndicator(context)
     private val valuesLabel = context.label("", 16f).apply { gravity = Gravity.CENTER }
     private val sourceLabel = context.hint("").apply { gravity = Gravity.CENTER }
-    private val keysLabel = context.hint("").apply { gravity = Gravity.CENTER }
-    private val gamepadLabel = context.hint("").apply { gravity = Gravity.CENTER }
-    private val throttleStick = StickView(context, StickView.VERTICAL, "газ")
-    private val steerStick = StickView(context, StickView.HORIZONTAL, "руль")
-    private val bothStick = StickView(context, StickView.BOTH, "газ и руль")
+    private val stick = StickView(context)
     private val stopButton: Button
     private val speedLimit = PercentSetting(context, "Ограничение скорости", 5, 100, 5)
     private val throttleSens = PercentSetting(context, "Чувствительность газа", SENSITIVITY_MIN, SENSITIVITY_MAX, 10)
     private val steerSens = PercentSetting(context, "Чувствительность руля", SENSITIVITY_MIN, SENSITIVITY_MAX, 10)
-    private val stickModeButton: Button
     private val moreButton: Button
     private val moreBox: LinearLayout
-    private var keyNames = mapOf("forward" to "W", "backward" to "S", "left" to "A", "right" to "D")
 
     init {
         stopButton = Button(context).apply {
@@ -114,105 +103,71 @@ class DrivePanel(context: Context) : FrameLayout(context) {
                 onStop()
             }
         }
-        throttleStick.onMove = { t, _ -> touchThrottle = t; onTouch(touchThrottle, touchSteer) }
-        steerStick.onMove = { _, s -> touchSteer = s; onTouch(touchThrottle, touchSteer) }
-        bothStick.onMove = { t, s -> touchThrottle = t; touchSteer = s; onTouch(touchThrottle, touchSteer) }
-
+        stick.onMove = { throttle, steer -> onTouch(throttle, steer) }
         speedLimit.onChange = { onSpeedLimit(it / 100.0) }
         throttleSens.onChange = { sensitivityChanged() }
         steerSens.onChange = { sensitivityChanged() }
-        stickModeButton = context.button("") { setStickMode(!oneStick); onStickModeChanged(oneStick) }
         moreBox = context.vertical().apply {
             add(throttleSens)
             add(steerSens)
-            add(stickModeButton, WRAP)
             visibility = View.GONE
         }
-        moreButton = context.button("Ещё настройки ▾") {
+        moreButton = context.button("Чувствительность ▾") {
             val show = moreBox.visibility != View.VISIBLE
             moreBox.visibility = if (show) View.VISIBLE else View.GONE
-            updateMoreButton()
+            moreButton.text = if (show) "Чувствительность ▴" else "Чувствительность ▾"
         }
-        setStickMode(false)
+        arrange()
         setSpeedLimit(100)
         setSensitivity(100, 100)
         setOutput(DriveOutput(com.rccar.controller.core.DriveValues(), "idle"))
-        setGamepadStatus(false, "")
-        setKeys(emptySet())
     }
 
     // ------------------------------------------------------------------ layout
 
     fun setLandscape(landscape: Boolean) {
-        if (landscape != this.landscape || childCount == 0) {
+        if (landscape != this.landscape) {
             this.landscape = landscape
             arrange()
         }
     }
 
-    fun setStickMode(one: Boolean) {
-        oneStick = one
-        stickModeButton.text = if (one) "Два джойстика: газ слева, руль справа" else "Один джойстик: газ и руль вместе"
-        releaseSticks()
-        arrange()
-    }
-
-    private fun updateMoreButton() {
-        moreButton.text = if (moreBox.visibility == View.VISIBLE) "Ещё настройки ▴" else "Ещё настройки ▾"
-    }
-
     private fun arrange() {
         val ctx = context
-        for (v in listOf(indicator, valuesLabel, sourceLabel, keysLabel, gamepadLabel, throttleStick, steerStick, bothStick,
-            stopButton, speedLimit, moreButton, moreBox)) v.detach()
+        for (v in listOf(indicator, valuesLabel, sourceLabel, stick, stopButton, speedLimit, moreButton, moreBox)) v.detach()
         removeAllViews()
         val pad = ctx.dp(8)
-        val stopHeight = ctx.dp(64)
-
+        val stopHeight = ctx.dp(60)
         val settings = ctx.vertical().apply {
             add(speedLimit)
             add(moreButton, WRAP)
             add(moreBox)
         }
         val status = ctx.vertical().apply {
+            gravity = Gravity.CENTER
             add(valuesLabel)
             add(sourceLabel)
-            add(keysLabel)
-            add(gamepadLabel)
         }
         if (landscape) {
+            // Pad on the left for the thumb, everything else on the right.
             val root = ctx.horizontal(pad)
             root.gravity = Gravity.FILL
-            val center = ctx.vertical()
-            center.add(indicator, MATCH, 0, 1f)
-            center.add(status)
-            center.add(stopButton, MATCH, stopHeight, margin = ctx.dp(4))
-            val scroll = android.widget.ScrollView(ctx).apply { addView(settings) }
-            center.add(scroll, MATCH, WRAP)
-            if (oneStick) {
-                root.add(bothStick, 0, MATCH, 1f)
-                root.add(center, 0, MATCH, 1f)
-            } else {
-                root.add(throttleStick, 0, MATCH, 0.8f)
-                root.add(center, 0, MATCH, 1.2f)
-                root.add(steerStick, 0, MATCH, 1f)
-            }
+            val side = ctx.vertical()
+            side.add(indicator, MATCH, 0, 1f)
+            side.add(status)
+            side.add(stopButton, MATCH, stopHeight, margin = ctx.dp(4))
+            side.add(android.widget.ScrollView(ctx).apply { addView(settings) }, MATCH, WRAP)
+            root.add(stick, 0, MATCH, 1.4f, margin = ctx.dp(4))
+            root.add(side, 0, MATCH, 1f)
             addView(root, LayoutParams(MATCH, MATCH))
         } else {
             val root = ctx.vertical(pad)
             val top = ctx.horizontal()
-            top.add(indicator, 0, ctx.dp(140), 1f)
-            top.add(status, 0, WRAP, 1.2f)
+            top.add(indicator, 0, ctx.dp(110), 1f)
+            top.add(status, 0, WRAP, 1.3f)
             root.add(top)
+            root.add(stick, MATCH, 0, 1f, margin = ctx.dp(4))
             root.add(stopButton, MATCH, stopHeight, margin = ctx.dp(4))
-            val sticks = ctx.horizontal()
-            if (oneStick) {
-                sticks.add(bothStick, 0, MATCH, 1f)
-            } else {
-                sticks.add(throttleStick, 0, MATCH, 0.8f)
-                sticks.add(steerStick, 0, MATCH, 1.2f)
-            }
-            root.add(sticks, MATCH, 0, 1f)
             root.add(settings)
             addView(root, LayoutParams(MATCH, MATCH))
         }
@@ -224,7 +179,6 @@ class DrivePanel(context: Context) : FrameLayout(context) {
         mode = profile.drive.mode
         accel = profile.drive.accel
         steerRate = profile.drive.steerRate
-        keyNames = profile.keys.asMap()
         updateSensitivityLabels()
     }
 
@@ -240,29 +194,8 @@ class DrivePanel(context: Context) : FrameLayout(context) {
         sourceLabel.text = "Источник: ${SOURCE_NAMES[output.source] ?: output.source}"
     }
 
-    /** Held keyboard keys (a hardware keyboard or a remote). */
-    fun setKeys(held: Set<String>) {
-        if (held.isEmpty()) {
-            keysLabel.text = "⌨ ${keyNames["forward"]} ${keyNames["left"]} ${keyNames["backward"]} ${keyNames["right"]} — с клавиатуры"
-            keysLabel.setTextColor(Palette.GREY)
-        } else {
-            keysLabel.text = "⌨ " + listOf("forward", "left", "backward", "right").filter { it in held }.joinToString(" ") { keyNames[it] ?: it }
-            keysLabel.setTextColor(Palette.BLUE)
-        }
-    }
-
-    fun setGamepadStatus(connected: Boolean, text: String) {
-        gamepadLabel.text = "🎮 Геймпад: ${text.ifEmpty { "не найден" }}"
-        gamepadLabel.setTextColor(if (connected) Palette.GREEN else Palette.GREY)
-    }
-
-    fun releaseSticks() {
-        throttleStick.reset()
-        steerStick.reset()
-        bothStick.reset()
-        touchThrottle = 0.0
-        touchSteer = 0.0
-    }
+    /** Let go of the pad (app paused, emergency stop): the finger has to lift and touch again. */
+    fun releaseStick() = stick.reset()
 
     fun setSpeedLimit(percent: Int) {
         speedLimit.setValue(percent)
