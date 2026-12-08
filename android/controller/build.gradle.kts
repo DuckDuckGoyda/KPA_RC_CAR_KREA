@@ -25,8 +25,9 @@ android {
         }
     }
 
-    // Help pages, profiles and example macros come straight from the PC program,
-    // so both versions always ship the same files.
+    // Profiles and example macros come straight from the PC program, so both versions always
+    // ship the same files. The PC help pages (help/) come along unused: the app shows its own,
+    // src/main/assets/help_android/.
     sourceSets {
         getByName("main") {
             assets.directories.add("../../rc_controller/resources")

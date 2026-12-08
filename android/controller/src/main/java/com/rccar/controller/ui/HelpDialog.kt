@@ -14,12 +14,15 @@ import com.rccar.controller.core.Profile
 import com.rccar.controller.platform.Storage
 import java.io.IOException
 
-/** Help / FAQ (help_window.py): the Markdown pages from assets plus a page generated from the profile. */
+/**
+ * Help / FAQ (help_window.py): the phone's own Markdown pages (assets/help_android) plus a page
+ * generated from the profile. The PC pages in assets/help describe the PC program and are not shown.
+ */
 fun showHelp(context: Context, storage: Storage, profile: Profile, page: String? = null) {
     val pages = mutableListOf<Pair<String, String>>() // title, markdown
-    for (name in storage.assetNames("help").filter { it.endsWith(".md", ignoreCase = true) }) {
+    for (name in storage.assetNames("help_android").filter { it.endsWith(".md", ignoreCase = true) }) {
         val text = try {
-            storage.assetText("help/$name")
+            storage.assetText("help_android/$name")
         } catch (e: IOException) {
             continue
         }

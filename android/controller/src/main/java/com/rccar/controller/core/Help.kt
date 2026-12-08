@@ -1,6 +1,9 @@
 package com.rccar.controller.core
 
-/** Help pages: a page generated from the profile (rc_controller/gui/help_window.py) and a small Markdown renderer. */
+/**
+ * Help pages: a page generated from the profile (rc_controller/gui/help_window.py, without the parts
+ * that only concern the PC program) and a small Markdown renderer.
+ */
 object Help {
     const val PROFILE_PAGE_TITLE = "Команды текущего профиля"
 
@@ -49,8 +52,9 @@ object Help {
                 "SQN по модулю ${packet.sqnModulo}, порядок байт: ${profile.byteOrder}",
             "- CRC: ${packet.crc.name} (poly 0x${hexByte(packet.crc.poly)}, init 0x${hexByte(packet.crc.init)}, " +
                 "отражение ${if (packet.crc.refin) "да" else "нет"}); контроль \"123456789\" = 0x${hexByte(packet.crc.check)}",
-            "- Скорость UART: ${link.baudrate} бод; ожидание ответа: $wait",
+            "- Ожидание ответа: $wait",
             "- Опрос связи: `${link.keepaliveCommand.ifEmpty { "—" }}` каждые ${link.keepalivePeriodMs} мс",
+            "- UART между HC-05 и микроконтроллером: ${link.baudrate} бод (скорость задаётся в модуле и прошивке, телефон на неё не влияет)",
             "",
             "## Движение",
             "",
@@ -60,24 +64,17 @@ object Help {
                 drive.brake.joinToString(", ") { "`$it`" }.ifEmpty { "—" },
             "- Максимумы: скорость ${drive.maxSpeed}, угол ${drive.maxAngle}",
             "- Команда движения — не чаще раза в ${drive.minIntervalMs} мс, повтор при езде каждые ${drive.resendMs} мс",
-            "",
-            "## Клавиши (внешняя клавиатура) и геймпад",
-            "",
-            "- Вперёд **${profile.keys.forward}**, назад **${profile.keys.backward}**, " +
-                "влево **${profile.keys.left}**, вправо **${profile.keys.right}**, стоп **${profile.keys.stop}** и **Esc**",
-            "- Геймпад: газ — ${profile.gamepad.throttle}, руль — ${profile.gamepad.steering}, " +
-                "стоп — кнопка ${profile.gamepad.stopButton}",
         )
 
         lines += listOf("", "## Кнопки", "")
         if (profile.buttons.isNotEmpty()) {
-            lines += listOf("| Кнопка | Команда | Клавиша |", "|---|---|---|")
+            lines += listOf("| Кнопка | Команда |", "|---|---|")
             for (button in profile.buttons) {
                 val command = button.command.joinToString("; ") { "`$it`" }
-                lines.add("| ${cell(button.title)} | $command | ${cell(button.key)} |")
+                lines.add("| ${cell(button.title)} | $command |")
             }
         } else {
-            lines.add("Кнопок нет — их можно добавить на вкладке «Пульт».")
+            lines.add("Кнопок нет — их можно добавить на вкладке «Кнопки».")
         }
         return lines.joinToString("\n")
     }

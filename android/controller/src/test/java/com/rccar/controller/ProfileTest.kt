@@ -244,12 +244,16 @@ class ProfileTest {
 
     @Test
     fun profileHelpPage() {
-        val markdown = Help.profileMarkdown(profile.copy(buttons = listOf(ButtonSpec(listOf("LED 0"), "Свет"))))
+        val markdown = Help.profileMarkdown(profile.copy(buttons = listOf(ButtonSpec(listOf("LED 0"), "Свет", key = "1"))))
         assertTrue(markdown.contains("| `SS_SA` | 0x03 |"))
         assertTrue(markdown.contains("контроль \"123456789\" = 0xA1"))
+        assertTrue(markdown.lines().contains("| Свет | `LED 0` |")) // no key column on the phone
         val html = Help.markdownToHtml(markdown)
         assertTrue(html.contains("<table>"))
         assertTrue(html.contains("<code>SS_SA</code>"))
+
+        val empty = Help.profileMarkdown(profile.copy(buttons = emptyList()))
+        assertTrue(empty.contains("на вкладке «Кнопки»"))
     }
 
     @Test
@@ -259,6 +263,29 @@ class ProfileTest {
         for (page in pages) {
             val html = Help.markdownToHtml(page.readText())
             assertTrue(page.name, html.startsWith("<h1>"))
+        }
+    }
+
+    @Test
+    fun androidHelpPagesRender() {
+        val pages = TestSupport.androidHelpPages
+        assertTrue(pages.size >= 5)
+        for (page in pages) {
+            assertTrue(page.name, Regex("\\d\\d_[a-z_]+\\.md").matches(page.name))
+            val html = Help.markdownToHtml(page.readText())
+            assertTrue(page.name, html.startsWith("<h1>"))
+        }
+    }
+
+    /** The phone is driven with a finger: its help must not send the reader to PC-only things. */
+    @Test
+    fun androidHelpDescribesThePhoneOnly() {
+        val pc = Regex("wasd|клавиатур|клавиш|геймпад|gamepad|xbox|windows|com-порт|\\bf1\\b|\\besc\\b", RegexOption.IGNORE_CASE)
+        val texts = TestSupport.androidHelpPages.map { it.name to it.readText() } +
+            ("profile page" to Help.profileMarkdown(profile))
+        for ((name, text) in texts) {
+            val hit = pc.find(text)
+            assertNull("$name: «${hit?.value}»", hit)
         }
     }
 }

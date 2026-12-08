@@ -5,7 +5,7 @@ import com.rccar.controller.core.Toml
 import com.rccar.controller.core.loadProfile
 import java.io.File
 
-/** The PC app's resources folder is the single source of the profile, macros and help (also bundled into the APK). */
+/** The PC app's resources folder is the single source of the profile and macros (also bundled into the APK). */
 object TestSupport {
     val resources: File by lazy {
         var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
@@ -15,6 +15,12 @@ object TestSupport {
             dir = dir.parentFile
         }
         error("rc_controller/resources not found above ${System.getProperty("user.dir")}")
+    }
+
+    /** The phone's own help pages (assets/help_android), sorted as the help dialog lists them. */
+    val androidHelpPages: List<File> by lazy {
+        val folder = File(resources.parentFile.parentFile, "android/controller/src/main/assets/help_android")
+        folder.listFiles { f -> f.isFile && f.name.endsWith(".md") }.orEmpty().sortedBy { it.name }
     }
 
     val defaultProfileFile: File get() = File(resources, "profiles/default.toml")
