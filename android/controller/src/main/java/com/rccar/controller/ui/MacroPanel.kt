@@ -56,7 +56,7 @@ private const val CHEAT_SHEET = """<tt>вперёд 1.5 скорость=80 уг
 <tt># …</tt> — комментарий<br><br>
 <font color="#9e9e9e">Время: <tt>1.5</tt>, <tt>1,5с</tt>, <tt>500мс</tt>. Английские слова тоже
 работают (forward, backward, stop, brake, wait, send, repeat, end).<br>
-Кнопка СТОП, джойстик, геймпад или Esc прерывает макрос; в конце машинка останавливается.</font>"""
+Кнопка СТОП или джойстик прерывает макрос; в конце машинка останавливается.</font>"""
 
 /** Macro tab: list of macro files, editor with live validation, run / stop (macro_panel.py). */
 class MacroPanel(context: Context, private val directory: File, profile: Profile) : LinearLayout(context) {

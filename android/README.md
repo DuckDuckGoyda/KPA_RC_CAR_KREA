@@ -4,7 +4,7 @@ This folder is one Gradle project with two apps (Android 8.0+):
 
 | App | Module | What it is |
 |---|---|---|
-| **RC Controller** | `controller/` | The phone version of the PC program: drive the car over Bluetooth (HC-05) with touch sticks, a gamepad or a keyboard. Same protocol, profiles, macros, log, terminal and echo test. |
+| **RC Controller** | `controller/` | The phone version of the PC program: drive the car over Bluetooth (HC-05) with your finger as the joystick. Same protocol, profiles, macros, log, terminal and echo test. |
 | **Fake RC Car** | `app/` | Pretends to be the car (HC-05 + firmware), to test the PC program without hardware. |
 
 ## Download the APKs
@@ -30,8 +30,9 @@ The in-app help (⋮ → Справка) starts with an Android page, «Android-
 1. Pair the HC-05 in the phone's Bluetooth settings (PIN `1234` or `0000`). The app's ⋮ menu has a shortcut.
 2. Start RC Controller. On Android 12+ allow **Nearby devices**; without it the device list stays empty.
 3. Pick the car in the top list and tap **Подключить**. **Петля** (loop) tests the app without the car.
-4. Drive on the **Пульт** tab: throttle stick on the left, steering on the right (or one stick:
-   *Ещё настройки*). The red **СТОП** buttons send the profile's stop commands.
+4. Drive on the **Пульт** tab: touch anywhere in the stick area (that point becomes the centre) and
+   drag. Up/down is throttle, left/right is steering, both at once. Let go and the car stops smoothly.
+   The red **СТОП** buttons send the profile's stop commands.
 
 **Files.** Profiles, macros and session logs live in `Android/data/com.rccar.controller/files/`
 (visible from a PC over USB). Profiles can also be edited, imported and exported in the app (⋮ → Профиль);

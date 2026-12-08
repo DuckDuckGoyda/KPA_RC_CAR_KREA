@@ -37,7 +37,7 @@ py -3 -m venv .venv
 
 **Собрать exe самостоятельно:** `build_exe.bat` — прогонит тесты и положит результат в `dist\RC_Controller.exe`.
 
-**На телефоне (Android 8+).** Каждый push собирает и Android-версию: **Actions** → **Android APK** → последний запуск → **Artifacts** → `RC_Controller_APK`. Внутри `RC_Controller.apk` — тот же пульт для телефона: связь с HC-05 по Bluetooth, сенсорные джойстики, геймпад, те же профили, макросы, журнал и терминал. Подробнее — в [android/README.md](android/README.md) и в справке приложения.
+**На телефоне (Android 8+).** Каждый push собирает и Android-версию: **Actions** → **Android APK** → последний запуск → **Artifacts** → `RC_Controller_APK`. Внутри `RC_Controller.apk` — тот же пульт для телефона: связь с HC-05 по Bluetooth, сенсорный джойстик (палец), те же профили, макросы, журнал и терминал. Подробнее — в [android/README.md](android/README.md) и в справке приложения.
 
 **Без машинки:** введите в поле порта `loop://` — это виртуальная петля, всё отправленное возвращается обратно.
 

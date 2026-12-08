@@ -105,7 +105,7 @@ class ButtonPanel(context: Context, profile: Profile) : LinearLayout(context) {
     private var columns = MIN_COLUMNS
     private val padButtons = mutableListOf<Button>()
     private val grid = context.vertical()
-    private val emptyLabel = context.hint("Кнопок пока нет. «Добавить» — вывести любую команду на кнопку и клавишу.")
+    private val emptyLabel = context.hint("Кнопок пока нет. «Добавить» — вывести любую команду протокола на кнопку.")
 
     private val buttons: List<ButtonSpec> get() = profile.buttons
 
@@ -161,14 +161,14 @@ class ButtonPanel(context: Context, profile: Profile) : LinearLayout(context) {
     private fun padButton(spec: ButtonSpec, index: Int): Button {
         val title = if (spec.title.length <= MAX_LABEL) spec.title else spec.title.take(MAX_LABEL - 1) + "…"
         return Button(context).apply {
-            text = if (spec.key.isNotEmpty()) "$title\n${spec.key}" else title
+            text = title
             isAllCaps = false
             minHeight = context.dp(52)
             minimumHeight = context.dp(52)
-            isFocusable = false // the keyboard stays with driving
+            isFocusable = false
             var tip = spec.command.joinToString("\n")
             if (spec.label.isNotEmpty()) tip = "${spec.label}\n$tip"
-            tooltipText = tip + if (spec.key.isNotEmpty()) "\nКлавиша: ${spec.key}" else "\nБез клавиши"
+            tooltipText = tip
             setOnClickListener { onTrigger(index) }
             setOnLongClickListener { menu(index, it); true }
         }
@@ -196,14 +196,13 @@ class ButtonPanel(context: Context, profile: Profile) : LinearLayout(context) {
     }
 
     private fun addButton() {
-        ButtonDialog(context, profile, buttons, null) { spec -> onChange(buttons + spec) }.show()
+        ButtonDialog(context, profile, null) { spec -> onChange(buttons + spec) }.show()
     }
 
     private fun edit(index: Int) {
         val list = buttons.toMutableList()
         if (index !in list.indices) return
-        val others = list.filterIndexed { i, _ -> i != index }
-        ButtonDialog(context, profile, others, list[index]) { spec ->
+        ButtonDialog(context, profile, list[index]) { spec ->
             if (spec != list[index]) {
                 list[index] = spec
                 onChange(list)
@@ -230,14 +229,17 @@ class ButtonPanel(context: Context, profile: Profile) : LinearLayout(context) {
     }
 }
 
-/** Add / edit one button (ButtonDialog in button_panel.py). */
+/**
+ * Add / edit one button (ButtonDialog in button_panel.py), without the key field: on the phone a
+ * button is tapped. A key set on the PC (the profile is shared) is kept as it is.
+ */
 private class ButtonDialog(
     private val context: Context,
     private val profile: Profile,
-    private val others: List<ButtonSpec>,
     initial: ButtonSpec?,
     private val done: (ButtonSpec) -> Unit,
 ) {
+    private val key = initial?.key ?: ""
     private val labelEdit: EditText = context.editText("необязательно — по умолчанию сама команда").apply {
         setText(initial?.label ?: "")
     }
@@ -250,32 +252,21 @@ private class ButtonDialog(
         setAdapter(ArrayAdapter(context, android.R.layout.simple_dropdown_item_1line, profile.commands.map { it.name }))
         setText(initial?.command?.joinToString("; ") ?: "")
     }
-    private val keyEdit: EditText = context.editText("нажмите клавишу или введите: 1, H, F2, Num+1").apply {
-        setText(initial?.key ?: "")
-    }
     private val error: TextView = context.label("", 13f, Palette.RED)
     private val dialog: AlertDialog
     private var saveButton: Button? = null
 
     init {
-        keyEdit.setOnKeyListener { _, keyCode, event -> onKey(keyCode, event) }
         val box = context.vertical(context.dp(20))
         box.add(context.label("Надпись:"))
         box.add(labelEdit)
         box.add(context.label("Команда:"))
         box.add(commandEdit)
-        box.add(context.label("Клавиша:"))
-        val keyRow = context.horizontal()
-        keyRow.add(keyEdit, 0, WRAP, 1f)
-        keyRow.add(context.button("Без клавиши") { keyEdit.setText("") })
-        box.add(keyRow)
         box.add(
             context.hint(
                 Html.fromHtml(
                     "Команда — как в терминале: <tt>LED 0</tt>, <tt>SS_SA 50 0</tt>, <tt>0x05 1 2</tt>. " +
-                        "Несколько команд — через <tt>;</tt>.<br>" +
-                        "Клавиша — любая, кроме клавиш управления и Esc: 1, H, F2, Num+1, Ctrl+L… " +
-                        "Её можно нажать на подключённой клавиатуре или ввести названием.",
+                        "Несколько команд — через <tt>;</tt>.",
                     Html.FROM_HTML_MODE_LEGACY,
                 )
             ),
@@ -302,7 +293,7 @@ private class ButtonDialog(
             }
             validate()
         }
-        for (edit in listOf(labelEdit, commandEdit, keyEdit)) edit.onTextChanged { validate() }
+        for (edit in listOf(labelEdit, commandEdit)) edit.onTextChanged { validate() }
     }
 
     fun show() = dialog.show()
@@ -310,7 +301,7 @@ private class ButtonDialog(
     private fun current() = ButtonSpec(
         command = splitCommands(commandEdit.text.toString()),
         label = labelEdit.text.toString().trim(),
-        key = keyEdit.text.toString().trim(),
+        key = key,
     )
 
     private fun problem(): String {
@@ -323,16 +314,6 @@ private class ButtonDialog(
                 return "Команда «$line»: ${e.message}."
             }
         }
-        if (spec.key.isNotEmpty()) {
-            Keys.buttonKeyProblem(spec.key, profile.keys.asMap())?.let { p ->
-                return p.take(1).uppercase() + p.drop(1) + "."
-            }
-            for (other in others) {
-                if (other.key.isNotEmpty() && Keys.sameKey(other.key, spec.key)) {
-                    return "Клавиша ${spec.key} уже у кнопки «${other.title}»."
-                }
-            }
-        }
         return ""
     }
 
@@ -341,22 +322,5 @@ private class ButtonDialog(
         error.text = problem
         error.visibility = if (problem.isEmpty()) View.GONE else View.VISIBLE
         saveButton?.isEnabled = problem.isEmpty()
-    }
-
-    /** A real keyboard's key press becomes the key's name; on-screen keyboards just type. */
-    private fun onKey(keyCode: Int, event: KeyEvent): Boolean {
-        if (isSoftKeyboard(event)) return false
-        if (keyCode == KeyEvent.KEYCODE_BACK || keyCode == KeyEvent.KEYCODE_ESCAPE) return false // the dialog's Cancel
-        val plain = !event.isCtrlPressed && !event.isAltPressed && !event.isShiftPressed && !event.isMetaPressed
-        if (keyCode == KeyEvent.KEYCODE_ENTER && plain) return false
-        val name = keyNameFor(event) ?: return false
-        if (event.action != KeyEvent.ACTION_DOWN) return true
-        if ((keyCode == KeyEvent.KEYCODE_DEL || keyCode == KeyEvent.KEYCODE_FORWARD_DEL) && plain) {
-            keyEdit.setText("")
-            return true
-        }
-        keyEdit.setText(name)
-        keyEdit.setSelection(name.length)
-        return true
     }
 }
