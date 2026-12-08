@@ -39,13 +39,14 @@ class LogPanel(context: Context) : LinearLayout(context) {
     var onSave: (List<LogEntry>) -> Unit = {}
 
     private val entries = ArrayList<LogEntry>()
-    private val visible = ArrayList<LogEntry>()
+    private val visible = ArrayList<LogEntry>() // the adapter's list: changed only right before notifyDataSetChanged
+    private val pending = ArrayList<LogEntry>() // appended since the last refresh
     private val hiddenSources = mutableSetOf<String>()
     private var hideJunk = false
     private var search = ""
     private val time = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val handler = Handler(Looper.getMainLooper())
-    private var refreshPending = false
+    private val refresh = Runnable { flush() }
     private val list = ListView(context)
     private val autoscroll: CheckBox
     private val adapter = Adapter()
@@ -70,8 +71,12 @@ class LogPanel(context: Context) : LinearLayout(context) {
         val searchEdit = context.editText("Поиск…")
         searchEdit.onTextChanged { search = it.trim().lowercase(); refilter() }
         tools.add(searchEdit, 0, WRAP, 1f)
-        tools.add(context.button("Очистить") { entries.clear(); refilter() })
-        tools.add(context.button("Сохранить…") { onSave(entries.toList()) })
+        tools.add(context.button("Очистить") {
+            pending.clear()
+            entries.clear()
+            refilter()
+        })
+        tools.add(context.button("Сохранить…") { onSave(entries + pending) })
         add(tools)
 
         list.adapter = adapter
@@ -82,13 +87,24 @@ class LogPanel(context: Context) : LinearLayout(context) {
     }
 
     fun append(entry: LogEntry) {
-        if (entries.size >= MAX_ROWS) {
-            entries.subList(0, TRIM_ROWS).clear()
+        pending.add(entry)
+        if (pending.size == 1) handler.postDelayed(refresh, 100) // batch: 10-20 entries a second while driving
+    }
+
+    /** Move pending entries into the list; the ListView is told in the same step. */
+    private fun flush() {
+        handler.removeCallbacks(refresh)
+        if (pending.isEmpty()) return
+        entries.addAll(pending)
+        if (entries.size > MAX_ROWS) {
+            entries.subList(0, entries.size - (MAX_ROWS - TRIM_ROWS)).clear()
             rebuildVisible()
+        } else {
+            pending.filterTo(visible) { accepts(it) }
         }
-        entries.add(entry)
-        if (accepts(entry)) visible.add(entry)
-        scheduleRefresh()
+        pending.clear()
+        adapter.notifyDataSetChanged()
+        if (autoscroll.isChecked && visible.isNotEmpty()) list.setSelection(visible.size - 1)
     }
 
     private fun accepts(entry: LogEntry): Boolean {
@@ -107,18 +123,12 @@ class LogPanel(context: Context) : LinearLayout(context) {
     }
 
     private fun refilter() {
+        handler.removeCallbacks(refresh)
+        entries.addAll(pending)
+        pending.clear()
+        if (entries.size > MAX_ROWS) entries.subList(0, entries.size - (MAX_ROWS - TRIM_ROWS)).clear()
         rebuildVisible()
         adapter.notifyDataSetChanged()
-    }
-
-    private fun scheduleRefresh() {
-        if (refreshPending) return
-        refreshPending = true
-        handler.postDelayed({
-            refreshPending = false
-            adapter.notifyDataSetChanged()
-            if (autoscroll.isChecked && visible.isNotEmpty()) list.setSelection(visible.size - 1)
-        }, 100)
     }
 
     private inner class Adapter : BaseAdapter() {

@@ -189,6 +189,30 @@ class LinkManager(private val transport: Transport, profile: Profile, private va
         }
     }
 
+    /**
+     * Write the profile's stop commands to the transport right now, past the queue, a request
+     * awaiting its reply and the echo-test pause. For the last moment before the connection
+     * closes, when a queued stop would be dropped unsent. No reply is awaited.
+     */
+    fun sendStopNow() {
+        if (!isOpen) return
+        for (template in profile.drive.stop) {
+            val command = try {
+                encodeCommand(profile, template)
+            } catch (e: IllegalArgumentException) {
+                continue // the profile was validated; belt and braces
+            }
+            val sqn = this.sqn
+            this.sqn = (this.sqn + 1) % profile.packet.sqnModulo
+            val frame = profile.packet.encode(sqn, command.payload)
+            if (!transport.write(frame)) return
+            stats.txPackets += 1
+            stats.txBytes += frame.size
+            log("tx", "stop", "packet", command.text, data = frame, sqn = sqn, status = "без ожидания ответа", level = "warn")
+        }
+        statsChanged.emit(stats)
+    }
+
     /** Put an application event (macro started, echo test result, ...) into the log. */
     fun logEvent(text: String, source: String = "link", level: String = "info") {
         log("event", source, "event", text, level = level)

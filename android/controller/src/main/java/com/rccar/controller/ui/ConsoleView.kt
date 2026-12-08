@@ -33,8 +33,13 @@ class ConsoleView(context: Context, private val maxChars: Int = 150_000) : Scrol
             text.hint = value
         }
 
+    // Follow new text only while the reader is at the bottom; scrolling up stops that until they come back.
+    override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
+        super.onScrollChanged(l, t, oldl, oldt)
+        stick = t + height >= text.height - context.dp(32)
+    }
+
     fun append(s: CharSequence, color: Int? = null) {
-        stick = scrollY + height >= text.height - context.dp(32)
         val buffer = text.editableText ?: return
         val start = buffer.length
         buffer.append(s)

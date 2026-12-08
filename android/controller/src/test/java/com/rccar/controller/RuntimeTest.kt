@@ -176,6 +176,33 @@ class RuntimeTest {
     }
 
     @Test
+    fun stopNowBypassesTheReplyWaitAndSurvivesClose() {
+        val s = setup()
+        s.link.sendCommand("GET_TEL")
+        waitUntil { s.transport.written.size == 1 } // now awaiting its reply
+        s.link.emergencyStop() // queued behind the request in flight
+        s.link.sendStopNow()
+        assertEquals(2, s.transport.written.size) // written at once, without waiting
+        val stop = decode(s.profile, s.transport.written[1])
+        assertArrayEquals(bytes(0x03, 0, 0), stop.payload)
+        assertEquals(1, stop.sqn) // takes the next SQN like any packet
+        s.transport.close("")
+        sched.advance(500.0)
+        assertEquals(2, s.transport.written.size) // the queued stop died with the connection
+    }
+
+    @Test
+    fun stopNowWhilePausedAndWhenClosed() {
+        val s = setup()
+        s.link.setPaused(true)
+        s.link.sendStopNow()
+        assertEquals(1, s.transport.written.size)
+        s.transport.close("")
+        s.link.sendStopNow()
+        assertEquals(1, s.transport.written.size)
+    }
+
+    @Test
     fun fireAndForgetMode() {
         val s = setup { it.copy(waitForReply = false) }
         for (i in 0 until 3) s.link.sendCommand("SET_SPEED $i")

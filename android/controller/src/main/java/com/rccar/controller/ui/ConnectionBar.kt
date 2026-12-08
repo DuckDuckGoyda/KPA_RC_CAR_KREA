@@ -58,7 +58,8 @@ class ConnectionBar(context: Context) : LinearLayout(context) {
         setPadding(pad, pad, pad, pad)
         menuButton = context.button("⋮") {}
         menuButton.setOnClickListener { onMenu(it) }
-        stopButton = context.button("СТОП") { onStop() }.apply {
+        stopButton = context.button("СТОП") {}.apply {
+            onPress { onStop() }
             setTextColor(0xFFFFFFFF.toInt())
             setTypeface(typeface, Typeface.BOLD)
             background = rounded(Palette.RED, context.dp(6).toFloat())

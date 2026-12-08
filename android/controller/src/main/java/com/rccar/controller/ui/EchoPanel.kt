@@ -25,6 +25,12 @@ private fun ms(value: Double?): String = if (value == null) "—" else String.fo
 class EchoPanel(context: Context, private val tester: EchoTester) : LinearLayout(context) {
     var onFinished: (String, Boolean) -> Unit = { _, _ -> } // summary, success
 
+    /**
+     * Called before a run. Returns how many milliseconds to wait before starting, e.g. while a
+     * moving car is told to stop (the test pauses the link, so nothing else would stop it).
+     */
+    var beforeStart: () -> Long = { 0L }
+
     private val count: EditText = context.numberEdit(100)
     private val size: EditText = context.numberEdit(16)
     private val interval: EditText = context.numberEdit(20)
@@ -99,6 +105,19 @@ class EchoPanel(context: Context, private val tester: EchoTester) : LinearLayout
     }
 
     private fun start() {
+        val delay = beforeStart()
+        if (delay <= 0) {
+            begin()
+            return
+        }
+        startButton.isEnabled = false
+        postDelayed({
+            startButton.isEnabled = true
+            if (!tester.running) begin()
+        }, delay)
+    }
+
+    private fun begin() {
         val n = count.intValue(100, 1, 100_000)
         val blockSize = size.intValue(16, 1, 1024)
         val pause = interval.intValue(20, 0, 10_000)

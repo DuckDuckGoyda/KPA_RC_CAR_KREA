@@ -98,7 +98,7 @@ class DrivePanel(context: Context) : FrameLayout(context) {
                 addState(intArrayOf(android.R.attr.state_pressed), rounded(Palette.RED_DARK, context.dp(10).toFloat()))
                 addState(intArrayOf(), rounded(Palette.RED, context.dp(10).toFloat()))
             }
-            setOnClickListener {
+            onPress {
                 performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                 onStop()
             }
@@ -153,24 +153,39 @@ class DrivePanel(context: Context) : FrameLayout(context) {
             val root = ctx.horizontal(pad)
             root.gravity = Gravity.FILL
             val side = ctx.vertical()
+            // The indicator and the settings share what the status and STOP leave; on a short
+            // screen the settings scroll instead of squeezing the indicator away.
+            indicator.minimumHeight = ctx.dp(70)
             side.add(indicator, MATCH, 0, 1f)
             side.add(status)
             side.add(stopButton, MATCH, stopHeight, margin = ctx.dp(4))
-            side.add(android.widget.ScrollView(ctx).apply { addView(settings) }, MATCH, WRAP)
+            side.add(android.widget.ScrollView(ctx).apply { addView(settings) }, MATCH, 0, 1f)
             root.add(stick, 0, MATCH, 1.4f, margin = ctx.dp(4))
+            keepOffScreenEdge(stick, left = true, right = false)
             root.add(side, 0, MATCH, 1f)
             addView(root, LayoutParams(MATCH, MATCH))
         } else {
             val root = ctx.vertical(pad)
             val top = ctx.horizontal()
+            indicator.minimumHeight = 0
             top.add(indicator, 0, ctx.dp(110), 1f)
             top.add(status, 0, WRAP, 1.3f)
             root.add(top)
             root.add(stick, MATCH, 0, 1f, margin = ctx.dp(4))
+            keepOffScreenEdge(stick, left = true, right = true)
             root.add(stopButton, MATCH, stopHeight, margin = ctx.dp(4))
             root.add(settings)
             addView(root, LayoutParams(MATCH, MATCH))
         }
+    }
+
+    /** A touch that lands in the system's edge strip is a back gesture, not driving: keep the pad clear of it. */
+    private fun keepOffScreenEdge(view: View, left: Boolean, right: Boolean) {
+        val params = view.layoutParams as android.view.ViewGroup.MarginLayoutParams
+        val edge = context.dp(16)
+        if (left) params.leftMargin = edge
+        if (right) params.rightMargin = edge
+        view.layoutParams = params
     }
 
     // ------------------------------------------------------------------ updates

@@ -1,5 +1,6 @@
 package com.rccar.controller.ui
 
+import android.annotation.SuppressLint
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Typeface
@@ -9,6 +10,7 @@ import android.text.InputType
 import android.text.TextWatcher
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.AdapterView
@@ -60,6 +62,26 @@ fun Context.button(text: CharSequence, onClick: () -> Unit): Button = Button(thi
     minimumWidth = 0
     setPadding(dp(12), paddingTop, dp(12), paddingBottom)
     setOnClickListener { onClick() }
+}
+
+/**
+ * Runs [action] the moment a finger lands, not when it lifts: a stop button must not wait for the
+ * release, nor be lost when the finger slides off it. Clicks from accessibility services and
+ * keyboards still go through the click listener.
+ */
+@SuppressLint("ClickableViewAccessibility")
+fun View.onPress(action: () -> Unit) {
+    setOnClickListener { action() }
+    setOnTouchListener { view, event ->
+        when (event.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                view.isPressed = true
+                action()
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> view.isPressed = false
+        }
+        true // handled here, so the release does not click a second time
+    }
 }
 
 fun Context.checkBox(text: CharSequence, checked: Boolean = false, onChange: (Boolean) -> Unit = {}): CheckBox =

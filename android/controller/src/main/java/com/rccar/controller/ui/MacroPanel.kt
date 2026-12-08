@@ -11,7 +11,6 @@ import android.text.Spanned
 import android.text.style.BackgroundColorSpan
 import android.view.Gravity
 import android.view.View
-import android.view.inputmethod.EditorInfo
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
@@ -118,7 +117,6 @@ class MacroPanel(context: Context, private val directory: File, profile: Profile
             textSize = 14f
             gravity = Gravity.TOP or Gravity.START
             inputType = EDITOR_INPUT_TYPE
-            imeOptions = EditorInfo.IME_FLAG_NO_EXTRACT_UI
             setHorizontallyScrolling(false)
             isVerticalScrollBarEnabled = true
         }

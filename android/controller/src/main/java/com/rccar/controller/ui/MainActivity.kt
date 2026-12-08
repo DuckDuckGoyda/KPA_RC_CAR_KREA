@@ -72,6 +72,7 @@ import java.util.Locale
 const val APP_VERSION = "0.1.0" // rc_controller/__init__.py
 
 private const val STOP_BEFORE_CLOSE_MS = 150L
+private const val ECHO_AFTER_STOP_MS = 400L
 private const val MAX_IMPORT_BYTES = 1_000_000
 
 private const val REQ_PERMISSION_LIST = 1
@@ -137,6 +138,7 @@ class MainActivity : Activity() {
     private var pendingExport: ByteArray? = null
     private var devicesInitialised = false
     private var closing = false
+    private var listRequestedByUser = false
 
     private val inputListener = object : InputManager.InputDeviceListener {
         override fun onInputDeviceAdded(deviceId: Int) = updateGamepadStatus()
@@ -174,7 +176,7 @@ class MainActivity : Activity() {
         terminal = TerminalPanel(this, link)
         macroPanel = MacroPanel(this, storage.macrosDir, profile)
         echoPanel = EchoPanel(this, echo)
-        setContentView(buildLayout())
+        setContentView(buildLayout().also { it.requestFocus() })
 
         wire()
         restoreSettings()
@@ -192,6 +194,9 @@ class MainActivity : Activity() {
 
     private fun buildLayout(): View {
         val root = vertical()
+        // The root holds the focus, so keys from a hardware keyboard reach the controls rather
+        // than clicking whichever button happened to be focused.
+        root.isFocusableInTouchMode = true
         root.add(connectionBar)
 
         val tabs = horizontal()
@@ -232,7 +237,10 @@ class MainActivity : Activity() {
         val bar = connectionBar
         bar.onConnect = { connect(it) }
         bar.onDisconnect = { disconnect() }
-        bar.onRefresh = { refreshPorts(askPermission = true) }
+        bar.onRefresh = {
+            listRequestedByUser = true
+            refreshPorts(askPermission = true)
+        }
         bar.onKeepalive = { link.setKeepaliveEnabled(it) }
         bar.onMenu = { showMenu(it) }
         bar.onStop = { emergencyStop() }
@@ -246,6 +254,7 @@ class MainActivity : Activity() {
 
         drive.outputChanged.connect { drivePanel.setOutput(it) }
         drive.emergency.connect {
+            if (echo.running) echo.stop("аварийная остановка")
             drivePanel.releaseStick() // a finger still on the pad must lift and touch again
             toast("Аварийная остановка")
         }
@@ -275,6 +284,20 @@ class MainActivity : Activity() {
             link.logEvent("макрос $message", "macro", if (ok) "ok" else "warn")
         }
         echoPanel.onFinished = { text, ok -> link.logEvent(text, "echo", if (ok) "ok" else "warn") }
+        echoPanel.beforeStart = {
+            if (runner.running || !drive.output.values.isZero) {
+                // The test pauses the link, which would drop a queued stop: send it now and let
+                // the car's reply arrive before the first echo block.
+                runner.abort("эхо-тест")
+                if (transport.isOpen) {
+                    drive.emergencyStop()
+                    link.sendStopNow()
+                }
+                ECHO_AFTER_STOP_MS
+            } else {
+                0L
+            }
+        }
 
         buttonPanel.onTrigger = { pressButton(it) }
         buttonPanel.onChange = { saveButtons(it) }
@@ -366,6 +389,7 @@ class MainActivity : Activity() {
 
     private fun switchProfile(file: File) {
         val newProfile = readProfile(file) ?: return
+        val moving = runner.running || !drive.output.values.isZero
         runner.abort("профиль перезагружен")
         profileFile = file
         profile = newProfile
@@ -379,6 +403,7 @@ class MainActivity : Activity() {
         prefs().putString("profile", file.name).apply()
         applyProfileToWidgets()
         link.logEvent("профиль загружен: «${newProfile.name}» (${file.name})", level = "ok")
+        if (moving && transport.isOpen) drive.emergencyStop() // with the new profile's stop commands
         toast("Профиль «${newProfile.name}» загружен")
     }
 
@@ -553,9 +578,11 @@ class MainActivity : Activity() {
         val moving = runner.running || !drive.output.values.isZero
         runner.abort("порт закрыт")
         echo.stop("порт закрыт")
-        if (moving && transport.isOpen) {
-            // Tell the car to stop and give the bytes a moment to leave before closing.
-            drive.emergencyStop()
+        if (transport.isOpen) {
+            // Tell the car to stop, bypassing any reply still awaited, and give the bytes a
+            // moment to leave before closing.
+            if (moving) drive.emergencyStop()
+            link.sendStopNow()
             scheduler.schedule(STOP_BEFORE_CLOSE_MS) { transport.close() }
         } else {
             transport.close()
@@ -591,8 +618,7 @@ class MainActivity : Activity() {
     // ------------------------------------------------------------------ driving
 
     private fun emergencyStop() {
-        drive.emergencyStop()
-        if (echo.running) echo.stop("остановлен")
+        drive.emergencyStop() // also ends an echo test, see drive.emergency
     }
 
     private fun runMacro(steps: List<FlatStep>, name: String) {
@@ -879,18 +905,19 @@ class MainActivity : Activity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val granted = grantResults.isNotEmpty() && grantResults.all { it == PackageManager.PERMISSION_GRANTED }
         refreshPorts(askPermission = false)
-        if (requestCode == REQ_PERMISSION_CONNECT) {
-            val port = pendingConnect
-            pendingConnect = null
-            if (granted && port != null) {
-                connect(port)
-            } else if (!granted) {
-                info(
-                    "Bluetooth",
-                    "Без разрешения «Устройства поблизости» программа не видит сопряжённые устройства и не может " +
-                        "подключиться. Его можно выдать в настройках приложения (Разрешения).",
-                )
-            }
+        val byUser = requestCode == REQ_PERMISSION_CONNECT || listRequestedByUser
+        listRequestedByUser = false
+        val port = if (requestCode == REQ_PERMISSION_CONNECT) pendingConnect else null
+        if (requestCode == REQ_PERMISSION_CONNECT) pendingConnect = null
+        if (granted && port != null) {
+            connect(port)
+        } else if (!granted && byUser) {
+            // Once refused for good, Android answers at once without asking: say where to grant it.
+            info(
+                "Bluetooth",
+                "Без разрешения «Устройства поблизости» программа не видит сопряжённые устройства и не может " +
+                    "подключиться. Его можно выдать в настройках приложения (Разрешения).",
+            )
         }
     }
 
@@ -908,6 +935,16 @@ class MainActivity : Activity() {
         drive.releaseAll()
         drivePanel.releaseStick()
         drive.setGamepad(0.0, 0.0)
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (!hasFocus) {
+            // Key releases and finger lifts now go to another window: let go of everything.
+            drive.releaseAll()
+            drivePanel.releaseStick()
+            drive.setGamepad(0.0, 0.0)
+        }
     }
 
     override fun onStop() {
@@ -930,8 +967,11 @@ class MainActivity : Activity() {
             sessionLog.close()
             sessionLog.enabled = false
         }
-        if (transport.isOpen && !drive.output.values.isZero) {
-            drive.emergencyStop()
+        if (transport.isOpen) {
+            // onStop may already have zeroed the output, and its stop may still be queued
+            // behind a reply: send one that does not wait.
+            if (!drive.output.values.isZero) drive.emergencyStop()
+            link.sendStopNow()
             scheduler.schedule(STOP_BEFORE_CLOSE_MS) { finish() }
         } else {
             transport.cancelOpen()

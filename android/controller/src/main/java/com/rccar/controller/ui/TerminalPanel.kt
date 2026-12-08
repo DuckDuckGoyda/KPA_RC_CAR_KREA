@@ -102,7 +102,7 @@ class TerminalPanel(context: Context, private val link: LinkManager) : LinearLay
             isSingleLine = true
             typeface = android.graphics.Typeface.MONOSPACE
             threshold = 1
-            imeOptions = EditorInfo.IME_ACTION_SEND or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            imeOptions = EditorInfo.IME_ACTION_SEND
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
             setOnEditorActionListener { _, action, event ->
                 if (action == EditorInfo.IME_ACTION_SEND || (event != null && event.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)) {

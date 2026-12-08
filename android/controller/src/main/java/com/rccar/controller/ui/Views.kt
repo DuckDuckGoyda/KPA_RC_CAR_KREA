@@ -4,7 +4,9 @@ import android.content.Context
 import android.graphics.Canvas
 import android.graphics.DashPathEffect
 import android.graphics.Paint
+import android.graphics.Rect
 import android.graphics.RectF
+import android.os.Build
 import android.util.TypedValue
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
@@ -94,6 +96,12 @@ class StickView(context: Context) : View(context) {
 
     /** Finger travel for full speed or full lock. */
     private fun travel(): Float = (min(width, height) * 0.3f).coerceIn(48 * density, 110 * density)
+
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        super.onLayout(changed, left, top, right, bottom)
+        // A drag that starts near the screen's side must steer, not trigger the system's back gesture.
+        if (Build.VERSION.SDK_INT >= 29) systemGestureExclusionRects = listOf(Rect(0, 0, width, height))
+    }
 
     /** Let go programmatically (app paused, emergency stop): the finger must lift and touch again. */
     fun reset() {
