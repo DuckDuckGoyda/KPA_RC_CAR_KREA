@@ -9,18 +9,20 @@ jobs:
   apk:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      LC_ALL: C.UTF-8 # the controller's tests open the bundled macros, whose file names are Cyrillic
     defaults:
       run:
         working-directory: android
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "21"
 
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v5
 
       # GitHub's Ubuntu runners come with the Android SDK; Gradle downloads any missing platform itself.
       - name: Unit tests and debug APKs
@@ -29,11 +31,20 @@ jobs:
       - name: Collect APKs
         run: |
           mkdir -p ../dist
-          for apk in */build/outputs/apk/debug/*.apk; do cp "$apk" ../dist/; done
+          cp controller/build/outputs/apk/debug/controller-debug.apk ../dist/RC_Controller.apk
+          cp app/build/outputs/apk/debug/app-debug.apk ../dist/Fake_RC_Car.apk
           ls -l ../dist
 
-      - uses: actions/upload-artifact@v4
+      # The phone controller: the PC program's counterpart (Bluetooth to the HC-05).
+      - uses: actions/upload-artifact@v5
         with:
-          name: Android_APK
-          path: dist/*.apk
+          name: RC_Controller_APK
+          path: dist/RC_Controller.apk
+          if-no-files-found: error
+
+      # The car simulator for testing the PC program without hardware.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: Fake_RC_Car_APK
+          path: dist/Fake_RC_Car.apk
           if-no-files-found: error

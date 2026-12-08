@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A gamepad (body, D-pad, two buttons) inside the 66dp safe zone of a 108dp adaptive icon. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M38,40 L70,40 Q82,40 84,54 L86,66 Q87,74 80,74 Q76,74 72,68 L68,62 L40,62 L36,68 Q32,74 28,74 Q21,74 22,66 L24,54 Q26,40 38,40 Z" />
+    <path android:fillColor="#1565C0" android:pathData="M35,47 L39,47 L39,50 L42,50 L42,54 L39,54 L39,57 L35,57 L35,54 L32,54 L32,50 L35,50 Z" />
+    <path android:fillColor="#FFC107" android:pathData="M68,48 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z" />
+    <path android:fillColor="#E53935" android:pathData="M74,54 a3,3 0 1,0 6,0 a3,3 0 1,0 -6,0 Z" />
+</vector>
