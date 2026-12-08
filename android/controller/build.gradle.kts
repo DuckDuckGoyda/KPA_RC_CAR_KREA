@@ -29,7 +29,7 @@ android {
     // so both versions always ship the same files.
     sourceSets {
         getByName("main") {
-            assets.srcDir("../../rc_controller/resources")
+            assets.directories.add("../../rc_controller/resources")
         }
     }
 

@@ -8,7 +8,7 @@ import java.io.File
 /** The PC app's resources folder is the single source of the profile, macros and help (also bundled into the APK). */
 object TestSupport {
     val resources: File by lazy {
-        var dir: File? = File(System.getProperty("user.dir")).absoluteFile
+        var dir: File? = File(System.getProperty("user.dir") ?: ".").absoluteFile
         while (dir != null) {
             val candidate = File(dir, "rc_controller/resources")
             if (File(candidate, "profiles/default.toml").isFile) return@lazy candidate

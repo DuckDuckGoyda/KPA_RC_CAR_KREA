@@ -107,6 +107,7 @@ fun showProfileEditor(context: Context, file: File, check: (String) -> String?, 
         // Predictive back (targetSdk 33+) doesn't send KEYCODE_BACK, so ask about unsaved changes here too.
         dialog.onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) { close() }
     }
+    @Suppress("DEPRECATION") // still what resizes the dialog for the keyboard before Android 11
     dialog.window?.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     dialog.show()
     root.setOnApplyWindowInsetsListener { v, insets ->
